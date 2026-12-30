@@ -1,0 +1,75 @@
+package com.example.model
+
+/**
+ * Universal content model shared across all Curio discovery adapters, Room persistence,
+ * Library collections, Intentional Sessions, Downloads, and the playback layer.
+ *
+ * Nullable/zero fields represent genuinely unknown or unrecorded data — never fabricated values.
+ */
+data class ContentItem(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val thumbnailUrl: String? = null,
+    val creator: String,
+    val sourceId: String,
+    val sourceName: String,
+    val sourceType: ContentSourceType,
+    val contentType: ContentType = ContentType.VIDEO,
+    val canonicalUrl: String,
+    val streamUrl: String? = null,
+    val durationMs: Long? = null,
+    val publishedAtEpochMs: Long? = null,
+    val category: String = CurioCategories.FOR_YOU,
+    val mimeType: String? = null,
+    val contentLengthBytes: Long? = null,
+    val savedAtEpochMs: Long,
+    val lastPositionMs: Long = 0L,
+    val lastPlayedAtEpochMs: Long? = null,
+    val playCount: Int = 0,
+    val isCompleted: Boolean = false,
+    val isFavorite: Boolean = false,
+    val inWatchLater: Boolean = false,
+    val isInboxItem: Boolean = false,
+    val userNote: String? = null,
+    val viewCount: Long? = null,
+    val resolverKey: String? = null,
+    val streamResolvedAtEpochMs: Long? = null,
+    val streamExpiresAtEpochMs: Long? = null,
+) {
+    val capabilities: SourceCapabilities
+        get() = SourceCapabilities.forSourceType(
+            type = sourceType,
+            hasDirectStream = !streamUrl.isNullOrBlank(),
+        )
+
+    val isAdaptiveStream: Boolean
+        get() = isAdaptiveStreamMedia(streamUrl, mimeType)
+
+    val canPlayDirectly: Boolean
+        get() = capabilities.supportsDirectPlayback && !streamUrl.isNullOrBlank()
+
+    /**
+     * Returns true when a cached stream URL has an explicit expiration timestamp that has passed
+     * (with a small safety window so playback does not start with an immediately expiring URL).
+     */
+    fun isStreamExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        val expiresAt = streamExpiresAtEpochMs ?: return false
+        return nowEpochMs >= (expiresAt - STREAM_EXPIRY_SAFETY_BUFFER_MS)
+    }
+
+    /**
+     * Real completion fraction derived solely from recorded playback position and known duration.
+     */
+    val progressFraction: Float?
+        get() {
+            val total = durationMs ?: return null
+            if (total <= 0L || lastPositionMs <= 0L) return null
+            return (lastPositionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        }
+
+    companion object {
+        const val STREAM_EXPIRY_SAFETY_BUFFER_MS = 30_000L
+    }
+}
+

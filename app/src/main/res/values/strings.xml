@@ -1,0 +1,199 @@
+<resources>
+    <string name="app_name">Curio</string>
+    <string name="app_tagline">Feed your curiosity.</string>
+
+    <!-- Bottom Navigation (exactly 4) -->
+    <string name="nav_home">Home</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_downloads">Downloads</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_add">Add</string>
+    <string name="action_play">Play</string>
+    <string name="action_play_all">Play all</string>
+    <string name="action_open_external">Open externally</string>
+    <string name="action_open_youtube">Open in YouTube</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_back">Back</string>
+    <string name="action_done">Done</string>
+    <string name="action_load_more">Load more</string>
+    <string name="action_clear_search">Clear search</string>
+    <string name="action_more">More options</string>
+    <string name="action_watch_later">Watch later</string>
+    <string name="action_add_playlist">Add to playlist</string>
+    <string name="action_download">Download</string>
+    <string name="action_mark_completed">Mark completed</string>
+    <string name="action_mark_unwatched">Mark unwatched</string>
+    <string name="action_pick_local">Pick local video</string>
+    <string name="action_add_stream">Add stream URL</string>
+    <string name="action_add_rss">Add RSS feed</string>
+    <string name="action_add_hackertube">Import HackerTube dataset</string>
+    <string name="action_sources">Sources</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_inbox">Inbox</string>
+    <string name="action_start_session">Start session</string>
+    <string name="action_end_session">End session</string>
+    <string name="label_unknown">Unknown</string>
+    <string name="label_in_library">In library</string>
+    <string name="label_completed">Completed</string>
+    <string name="label_external_only">External link</string>
+
+    <!-- Sources -->
+    <string name="source_hackertube">HackerTube</string>
+    <string name="source_rss">RSS</string>
+    <string name="source_direct">Direct</string>
+    <string name="source_local">Local</string>
+    <string name="source_shared">Web / Shared</string>
+    <string name="source_youtube">YouTube</string>
+
+    <!-- Home -->
+    <string name="home_search_hint">Search your videos and feeds</string>
+    <string name="home_featured_label">Featured</string>
+    <string name="home_empty_title">No videos on your deck yet</string>
+    <string name="home_empty_body">Curio never fills your feed with fabricated content. Add an RSS feed, import the public HackerTube dataset, add a direct stream URL, or pick a local video to get started.</string>
+    <string name="home_filter_empty_title">Nothing matches this topic</string>
+    <string name="home_filter_empty_body">Try another category chip or clear your search query.</string>
+    <string name="home_session_prompt">Have a few intentional minutes?</string>
+    <string name="home_session_sub">Pick a goal and time limit instead of scrolling.</string>
+
+    <!-- Discover -->
+    <string name="discover_title">Discover</string>
+    <string name="discover_subtitle">Curated feeds and independent sources you control</string>
+    <string name="discover_search_hint">Search or paste stream URL</string>
+    <string name="discover_curated_title">Today\'s Curated List</string>
+    <string name="discover_curated_empty">Add an RSS feed or import a HackerTube dataset to populate curated picks from real sources.</string>
+    <string name="discover_curated_count_single">%1$d item from your sources</string>
+    <string name="discover_curated_count_plural">%1$d items from your sources</string>
+    <string name="discover_inspect_title">Inspect direct stream URL</string>
+    <string name="discover_inspect_hint">https://example.com/video.mp4 or .m3u8</string>
+    <string name="discover_inspect_action">Inspect</string>
+    <string name="discover_feeds_title">Your sources</string>
+    <string name="discover_feeds_empty">No feeds configured yet. Add any RSS/Atom URL or import the public HackerTube JSON/JSONL dataset URL.</string>
+    <string name="discover_hackertube_note">HackerTube\'s web API routes are undocumented and unstable. Use an explicit public dataset JSON/JSONL URL or exported JSON file for reliable, transparent curation.</string>
+    <string name="discover_add_feed_title">Add source feed</string>
+    <string name="discover_feed_name_hint">Source name</string>
+    <string name="discover_feed_url_hint">RSS/Atom or JSON/JSONL URL</string>
+    <string name="discover_section_recent">Recently added</string>
+    <string name="discover_section_continue">Continue watching</string>
+    <string name="discover_section_tech">Technology &amp; AI</string>
+    <string name="discover_section_science">Science &amp; History</string>
+    <string name="discover_last_synced">Synced %1$s</string>
+    <string name="discover_never_synced">Not synced yet</string>
+    <string name="discover_items_count">%1$d items</string>
+
+    <!-- Library -->
+    <string name="library_title">Library</string>
+    <string name="library_subtitle">Your personal collection and shared links</string>
+    <string name="library_tab_watch_later">Watch Later</string>
+    <string name="library_tab_inbox">Inbox</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_tab_history">History</string>
+    <string name="library_tab_continue">Continue</string>
+    <string name="library_tab_saved">All Saved</string>
+    <string name="library_empty_watch_later">Your Watch Later list is empty. Use the overflow menu on any item to save it here.</string>
+    <string name="library_empty_inbox">No shared links yet. Share a URL from YouTube, Instagram, Reddit, or your browser into Curio to save it here without opening a social feed.</string>
+    <string name="library_empty_playlists">No playlists yet. Create a playlist to organize videos and saved links intentionally.</string>
+    <string name="library_empty_history">No playback history yet. Items appear here after you play or open them.</string>
+    <string name="library_empty_continue">Nothing in progress. Partially watched direct or local videos show up here.</string>
+    <string name="library_empty_saved">No saved items yet. Add streams, feeds, local videos, or share links from other apps.</string>
+    <string name="library_create_playlist">New playlist</string>
+    <string name="library_playlist_name_hint">Playlist name</string>
+    <string name="library_playlist_count_single">%1$d item</string>
+    <string name="library_playlist_count_plural">%1$d items</string>
+    <string name="library_clear_history">Clear history</string>
+    <string name="library_add_note">Add note</string>
+    <string name="library_note_hint">Why did you save this?</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_subtitle">Permitted progressive HTTP files and adaptive HLS/DASH streams cached offline</string>
+    <string name="downloads_storage_free">%1$s available on device</string>
+    <string name="downloads_storage_unknown">Storage info unavailable</string>
+    <string name="downloads_empty_title">No downloads yet</string>
+    <string name="downloads_empty_body">Download permitted progressive MP4/audio files, RSS enclosures, or adaptive HLS/DASH streams (via Media3 DownloadService) for offline use. Curio does not bypass YouTube or platform download restrictions.</string>
+    <string name="downloads_section_active">Active</string>
+    <string name="downloads_section_queued">Queued</string>
+    <string name="downloads_section_completed">Completed</string>
+    <string name="downloads_section_failed">Failed</string>
+    <string name="downloads_status_queued">Queued</string>
+    <string name="downloads_status_running">Downloading…</string>
+    <string name="downloads_status_paused">Paused</string>
+    <string name="downloads_status_completed">Offline ready</string>
+    <string name="downloads_status_completed_adaptive">Cached offline (HLS/DASH)</string>
+    <string name="downloads_status_failed">Failed</string>
+    <string name="downloads_kind_adaptive">HLS/DASH</string>
+    <string name="downloads_policy_note">Progressive HTTP via WorkManager; adaptive HLS/DASH via Media3 DownloadService cache.</string>
+    <string name="downloads_notification_channel_name">Offline media downloads</string>
+    <string name="downloads_notification_channel_desc">Shows progress for adaptive HLS/DASH offline downloads.</string>
+    <string name="downloads_notification_progress_message">Caching adaptive media offline</string>
+
+    <!-- Player -->
+    <string name="player_speed_label">Speed</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_queue_label">Queue</string>
+    <string name="player_fullscreen">Fullscreen</string>
+    <string name="player_pip">Picture-in-picture</string>
+    <string name="player_buffering">Buffering…</string>
+    <string name="player_error_title">Playback error</string>
+    <string name="player_ended">Playback finished</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_external_title">External playback source</string>
+    <string name="player_external_body">This item links to an external platform (%1$s) without a permitted direct media stream. Open it in its official app or browser instead.</string>
+    <string name="player_offline_badge">Playing offline copy</string>
+    <string name="player_engine_note">No parallel Media3 player UI is retained. This screen attaches TeamNewPipe NewPlayer once the pinned Codeberg composite build is configured with -Pcurio.newplayer.dir and SPDX-verified.</string>
+    <string name="newplayer_pending_title">Awaiting NewPlayer module</string>
+    <string name="newplayer_resolving_stream">Resolving fresh stream…</string>
+    <string name="newplayer_stream_ready">Direct stream resolved and ready</string>
+
+    <!-- Intentional Session -->
+    <string name="session_setup_title">Start intentional session</string>
+    <string name="session_setup_sub">Choose a clear goal, topic, and finite duration.</string>
+    <string name="session_goal_label">Goal</string>
+    <string name="session_topic_label">Topic</string>
+    <string name="session_duration_label">Duration</string>
+    <string name="session_empty_queue">No items match this topic yet. Add videos or feeds first to build a session queue.</string>
+    <string name="session_summary_title">Session complete</string>
+    <string name="session_summary_time">Time spent</string>
+    <string name="session_summary_completed">Completed</string>
+    <string name="session_summary_saved">Saved</string>
+    <string name="session_summary_remaining">Remaining</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_default_speed">Default playback speed</string>
+    <string name="settings_autoplay">Autoplay next item</string>
+    <string name="settings_autoplay_desc">Disabled by default for intentional consumption.</string>
+    <string name="settings_hide_shorts">Hide short-form clips (&lt; 60s)</string>
+    <string name="settings_hide_shorts_desc">Filters known short clips when duration is reported.</string>
+    <string name="settings_gestures">Player gestures</string>
+    <string name="settings_default_session">Default session length</string>
+    <string name="settings_about">Open-source &amp; licensing</string>
+    <string name="settings_about_desc">Curio is independent and local-first. No accounts, no ads, no tracking. See LICENSE_AUDIT.md and THIRD_PARTY_NOTICES.md in the repository.</string>
+
+    <!-- Share / Add Sheet -->
+    <string name="add_sheet_title">Add to Curio</string>
+    <string name="add_sheet_local_title">Pick device video</string>
+    <string name="add_sheet_local_desc">Uses the zero-permission system Photo Picker.</string>
+    <string name="add_sheet_stream_title">Direct stream URL</string>
+    <string name="add_sheet_url_hint">https://example.com/video.mp4</string>
+    <string name="add_sheet_title_hint">Title (optional)</string>
+    <string name="add_sheet_source_hint">Source or creator (optional)</string>
+    <string name="add_sheet_probing">Inspecting headers via OkHttp…</string>
+    <string name="add_sheet_rss_title">Or subscribe to an RSS / JSON feed in Discover</string>
+    <string name="share_saved_toast">Saved shared link to Library Inbox</string>
+</resources>
