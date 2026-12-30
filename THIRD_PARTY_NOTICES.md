@@ -11,11 +11,20 @@ Curio incorporates or bundles the third-party software and typeface assets liste
 | AndroidX Room | `androidx.room:*` | `2.7.0` | `Apache-2.0` | The Android Open Source Project |
 | AndroidX DataStore | `androidx.datastore:datastore-preferences` | `1.1.7` | `Apache-2.0` | The Android Open Source Project |
 | AndroidX WorkManager | `androidx.work:work-runtime-ktx` | `2.10.0` | `Apache-2.0` | The Android Open Source Project |
-| AndroidX Media3 (`exoplayer`, `hls`, `dash`, `datasource-okhttp`) | `androidx.media3:*` | `1.11.2` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX Media3 (`exoplayer`, `hls`, `dash`, `database`, `datasource-okhttp`) | `androidx.media3:*` | `1.11.2` | `Apache-2.0` | The Android Open Source Project |
 | Dagger Hilt | `com.google.dagger:hilt-android`, `hilt-compiler` | `2.61` | `Apache-2.0` | Google LLC |
+| TeamNewPipe NewPipeExtractor | `com.github.teamnewpipe:NewPipeExtractor` | `v0.27.2` | `GPL-3.0-or-later` | TeamNewPipe & contributors |
+| JDK Library Desugaring (`nio`) | `com.android.tools:desugar_jdk_libs_nio` | `2.1.5` | `GPL-2.0-with-classpath-exception` | Google LLC / OpenJDK |
 | Kotlin & Coroutines | `org.jetbrains.kotlin*`, `kotlinx-coroutines-*` | `2.4.21` / `1.10.2` | `Apache-2.0` | JetBrains s.r.o. |
 | OkHttp | `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | Block, Inc. / Square, Inc. |
 | Coil | `io.coil-kt:coil-compose` | `2.7.0` | `Apache-2.0` | Coil Contributors |
+
+## Data Sources (Fetched at Runtime — Not Bundled in APK)
+
+| Dataset / Service | Upstream Source | SPDX / Licence | Attribution |
+|---|---|---|---|
+| HackerTube live API & export (`hackertube-data.zip`) | `https://hackertube.org` / `https://hackertube.org/download/hackertube-data.zip` | `ODC-By-1.0` (published export) | HackerTube (Andrej Karpathy) & `open-index/hacker-news` |
+| YouTube video content | `https://www.youtube.com` | Creator copyrights / YouTube ToS | Rights belong exclusively to respective video creators |
 
 ## Test-Only Dependencies
 
@@ -44,4 +53,5 @@ Curio incorporates or bundles the third-party software and typeface assets liste
 - **Apache License 2.0 (`Apache-2.0`):** Retain copyright notices, include a copy of the Apache-2.0 licence text, preserve any upstream `NOTICE` files, and clearly state modifications made to upstream files.
 - **SIL Open Font License 1.1 (`OFL-1.1`):** Font files may be bundled inside software, must not be sold standalone, and must preserve copyright and OFL-1.1 licence notices (respecting any Reserved Font Names on modified fonts).
 - **Eclipse Public License 1.0 (`EPL-1.0`) / MIT License (`MIT`):** Test-only dependencies; not packaged in release APKs.
-- **GNU GPL v3 (`GPL-3.0-or-later` / `GPL-3.0-only`):** Not yet bundled. Once TeamNewPipe NewPlayer is integrated, every redistributed build must include the full matching GPLv3 licence text, preserved copyright headers, exact pinned upstream commit/build instructions, and complete corresponding source code.
+- **GNU GPL v3 (`GPL-3.0-or-later` / `GPL-3.0-only`):** **`NewPipeExtractor v0.27.2` is actively linked.** Every redistributed build must include the matching GPLv3 licence text, preserved copyright headers, exact dependency/build instructions, and complete corresponding source code. Verify all headers of the pinned `TeamNewPipe/NewPlayer` Codeberg commit before finalizing root `LICENSE`.
+- **Open Data Commons Attribution License 1.0 (`ODC-By-1.0`):** Applies to the HackerTube published export (`hackertube-data.zip`), not to Curio source code or YouTube video copyrights. Always retain attribution to HackerTube and `open-index/hacker-news`.

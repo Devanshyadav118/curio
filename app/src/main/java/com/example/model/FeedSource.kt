@@ -9,4 +9,9 @@ data class FeedSource(
     val addedAtEpochMs: Long,
     val lastSyncedAtEpochMs: Long? = null,
     val lastItemCount: Int? = null,
+    val isBuiltIn: Boolean = false,
+    val isEnabled: Boolean = true,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val lastSyncError: String? = null,
 )

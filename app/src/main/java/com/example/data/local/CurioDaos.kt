@@ -80,6 +80,86 @@ interface ContentDao {
         expiresAtEpochMs: Long?,
     )
 
+    @Query("UPDATE content_items SET isDismissed = :dismissed WHERE id = :id")
+    suspend fun updateDismissed(id: String, dismissed: Boolean)
+
+    @Query(
+        """
+        UPDATE content_items
+        SET isFavorite = 0,
+            isDismissed = 0,
+            lastPositionMs = 0,
+            lastPlayedAtEpochMs = NULL,
+            playCount = 0
+        """,
+    )
+    suspend fun resetPersonalization()
+
+    @Query(
+        """
+        UPDATE content_items
+        SET title = :title,
+            description = COALESCE(:description, description),
+            thumbnailUrl = COALESCE(:thumbnailUrl, thumbnailUrl),
+            creator = :creator,
+            durationMs = COALESCE(:durationMs, durationMs),
+            publishedAtEpochMs = COALESCE(:publishedAtEpochMs, publishedAtEpochMs),
+            category = :category,
+            viewCount = COALESCE(:viewCount, viewCount),
+            resolverKey = COALESCE(:resolverKey, resolverKey),
+            recommendationScore = COALESCE(:recommendationScore, recommendationScore),
+            mentionCount = COALESCE(:mentionCount, mentionCount),
+            lastMentionedAtEpochMs = COALESCE(:lastMentionedAtEpochMs, lastMentionedAtEpochMs),
+            whyHnLikesIt = COALESCE(:whyHnLikesIt, whyHnLikesIt),
+            topicsCsv = COALESCE(:topicsCsv, topicsCsv),
+            areaName = COALESCE(:areaName, areaName),
+            isLongForm = CASE WHEN :isLongForm = 1 THEN 1 ELSE isLongForm END
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateCatalogMetadata(
+        id: String,
+        title: String,
+        description: String?,
+        thumbnailUrl: String?,
+        creator: String,
+        durationMs: Long?,
+        publishedAtEpochMs: Long?,
+        category: String,
+        viewCount: Long?,
+        resolverKey: String?,
+        recommendationScore: Double?,
+        mentionCount: Int?,
+        lastMentionedAtEpochMs: Long?,
+        whyHnLikesIt: String?,
+        topicsCsv: String?,
+        areaName: String?,
+        isLongForm: Boolean,
+    )
+
+    @Query(
+        """
+        UPDATE content_items
+        SET durationMs = COALESCE(:durationMs, durationMs),
+            viewCount = COALESCE(:viewCount, viewCount),
+            thumbnailUrl = COALESCE(:thumbnailUrl, thumbnailUrl),
+            description = CASE WHEN description IS NULL OR description = '' THEN COALESCE(:description, description) ELSE description END,
+            isLongForm = CASE WHEN :isLongForm = 1 THEN 1 ELSE isLongForm END
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateExtractedMetadata(
+        id: String,
+        durationMs: Long?,
+        viewCount: Long?,
+        thumbnailUrl: String?,
+        description: String?,
+        isLongForm: Boolean,
+    )
+
+    @Query("SELECT COUNT(*) FROM content_items WHERE sourceId = :sourceId")
+    suspend fun countBySource(sourceId: String): Int
+
     @Query("DELETE FROM content_items WHERE id = :id")
     suspend fun deleteById(id: String)
 }

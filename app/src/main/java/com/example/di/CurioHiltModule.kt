@@ -9,16 +9,24 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.ContentDao
 import com.example.data.local.DownloadDao
 import com.example.data.local.FeedSourceDao
+import com.example.data.local.HackerTubeDao
 import com.example.data.local.PlaylistDao
 import com.example.data.local.PreferencesRepository
+import com.example.BuildConfig
+import com.example.data.remote.HackerTubeApiClient
 import com.example.data.remote.HackerTubeDatasetSource
+import com.example.data.remote.HackerTubeEndpointConfig
+import com.example.data.remote.HackerTubeZipImporter
 import com.example.data.remote.HttpClientProvider
 import com.example.data.remote.MediaProbeService
+import com.example.data.remote.NewPipeVideoStreamExtractor
 import com.example.data.remote.OkHttpMediaProbeService
 import com.example.data.remote.RssFeedSource
 import com.example.data.remote.ShareLinkResolver
+import com.example.data.remote.VideoStreamExtractor
 import com.example.data.repository.CurioRepository
 import com.example.data.repository.DefaultCurioRepository
+import com.example.model.ContentItem
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.EntryPoint
@@ -30,8 +38,8 @@ import javax.inject.Named
 import javax.inject.Singleton
 
 /**
- * Application-scoped Hilt graph preparing Curio for TeamNewPipe NewPlayer integration
- * (which requires Hilt for binding its MediaRepository implementation).
+ * Application-scoped Hilt graph wiring Curio's Room v5 catalogue, live-API-first HackerTube
+ * client + official dataset importer, NewPipeExtractor resolver, and NewPlayer composite hook.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -49,7 +57,12 @@ object CurioHiltModule {
             AppDatabase::class.java,
             "curio.db",
         )
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2,
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5,
+            )
             .build()
 
     @Provides
@@ -63,6 +76,9 @@ object CurioHiltModule {
 
     @Provides
     fun provideDownloadDao(database: AppDatabase): DownloadDao = database.downloadDao()
+
+    @Provides
+    fun provideHackerTubeDao(database: AppDatabase): HackerTubeDao = database.hackerTubeDao()
 
     @Provides
     @Singleton
@@ -107,6 +123,52 @@ object CurioHiltModule {
 
     @Provides
     @Singleton
+    fun provideHackerTubeEndpointConfig(): HackerTubeEndpointConfig =
+        HackerTubeEndpointConfig(
+            apiBaseUrl = BuildConfig.HACKERTUBE_API_BASE_URL,
+            datasetUrl = BuildConfig.HACKERTUBE_DATASET_URL,
+        )
+
+    @Provides
+    @Singleton
+    fun provideHackerTubeApiClient(
+        okHttpClient: OkHttpClient,
+        config: HackerTubeEndpointConfig,
+    ): HackerTubeApiClient = HackerTubeApiClient(okHttpClient, config)
+
+    @Provides
+    @Singleton
+    fun provideHackerTubeZipImporter(
+        @ApplicationContext context: Context,
+        okHttpClient: OkHttpClient,
+        contentDao: ContentDao,
+        hackerTubeDao: HackerTubeDao,
+    ): HackerTubeZipImporter = HackerTubeZipImporter(context, okHttpClient, contentDao, hackerTubeDao)
+
+    @Provides
+    @Singleton
+    fun provideVideoStreamExtractor(
+        okHttpClient: OkHttpClient,
+        contentDao: ContentDao,
+    ): VideoStreamExtractor =
+        NewPipeVideoStreamExtractor(
+            okHttpClient = okHttpClient,
+            onMetadataExtracted = { meta ->
+                val ytId = RssFeedSource.extractYouTubeVideoId(meta.canonicalUrl) ?: return@NewPipeVideoStreamExtractor
+                val isLong = meta.durationMs != null && meta.durationMs >= ContentItem.LONG_FORM_DURATION_MS
+                contentDao.updateExtractedMetadata(
+                    id = ytId,
+                    durationMs = meta.durationMs,
+                    viewCount = meta.viewCount,
+                    thumbnailUrl = meta.thumbnailUrl,
+                    description = meta.description,
+                    isLongForm = isLong,
+                )
+            },
+        )
+
+    @Provides
+    @Singleton
     fun provideCurioRepository(
         @ApplicationContext context: Context,
         contentDao: ContentDao,
@@ -119,6 +181,11 @@ object CurioHiltModule {
         @Named("hackertube") hackerTubeSource: com.example.data.remote.ContentSource,
         shareLinkResolver: ShareLinkResolver,
         adaptiveDownloadScheduler: AdaptiveDownloadScheduler,
+        hackerTubeEndpointConfig: HackerTubeEndpointConfig,
+        videoStreamExtractor: VideoStreamExtractor,
+        hackerTubeDao: HackerTubeDao,
+        hackerTubeApiClient: HackerTubeApiClient,
+        hackerTubeZipImporter: HackerTubeZipImporter,
     ): CurioRepository = DefaultCurioRepository(
         context = context,
         contentDao = contentDao,
@@ -131,6 +198,11 @@ object CurioHiltModule {
         hackerTubeSource = hackerTubeSource,
         shareLinkResolver = shareLinkResolver,
         adaptiveDownloadScheduler = adaptiveDownloadScheduler,
+        hackerTubeEndpointConfig = hackerTubeEndpointConfig,
+        videoStreamExtractor = videoStreamExtractor,
+        hackerTubeDao = hackerTubeDao,
+        hackerTubeApiClient = hackerTubeApiClient,
+        hackerTubeZipImporter = hackerTubeZipImporter,
     )
 }
 

@@ -3,7 +3,20 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "content_items")
+import androidx.room.Index
+
+@Entity(
+    tableName = "content_items",
+    indices = [
+        Index("sourceId"),
+        Index("isDismissed"),
+        Index("isFavorite"),
+        Index("recommendationScore"),
+        Index("lastMentionedAtEpochMs"),
+        Index("isLongForm"),
+        Index("resolverKey"),
+    ],
+)
 data class ContentItemEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -34,6 +47,14 @@ data class ContentItemEntity(
     val resolverKey: String? = null,
     val streamResolvedAtEpochMs: Long? = null,
     val streamExpiresAtEpochMs: Long? = null,
+    val isDismissed: Boolean = false,
+    val recommendationScore: Double? = null,
+    val mentionCount: Int? = null,
+    val lastMentionedAtEpochMs: Long? = null,
+    val whyHnLikesIt: String? = null,
+    val topicsCsv: String? = null,
+    val areaName: String? = null,
+    val isLongForm: Boolean = false,
 )
 
 @Entity(tableName = "playlists")

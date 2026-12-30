@@ -11,7 +11,7 @@ Curio is an independent, local-first Android application built with Kotlin, Jetp
   - `FeedSource` & feature models (`DownloadTask`, `Playlist`, `SessionGoal`, `ActiveSession`, `SessionSummary`, `CurioPreferences`, `ThemePreference`).
 
 - **Local Data (`com.example.data.local`)**
-  - Room database (`AppDatabase`, `curio.db`, **version 3** with explicit `MIGRATION_1_2` and `MIGRATION_2_3`) containing `ContentDao`, `FeedSourceDao`, `PlaylistDao`, and `DownloadDao`.
+  - Room database (`AppDatabase`, `curio.db`, **version 4** with explicit `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`) containing `ContentDao`, `FeedSourceDao` (with `isBuiltIn`, `isEnabled`, `etag`, `lastModified`, `lastSyncError`), `PlaylistDao`, and `DownloadDao`.
   - `PreferencesRepository`: Jetpack DataStore preferences (`autoplayNext = false`, `hideShortForm = true`, `themePreference = LIGHT`, `defaultPlaybackSpeed = 1.0f`, `gesturesEnabled = true`, `defaultSessionMinutes = 20`).
 
 - **Remote, Sources & On-Demand Resolution (`com.example.data.remote`)**
@@ -19,7 +19,8 @@ Curio is an independent, local-first Android application built with Kotlin, Jetp
   - `MediaProbeService` (`OkHttpMediaProbeService`): Runs HEAD and Range-GET probes on `Dispatchers.IO`.
   - `ContentSource`: Replaceable interface exposing `fetchItems(...)` and `resolvePlayableStream(item, forceRefresh)`:
     - `RssFeedSource`: Parses RSS/Atom XML feeds and media enclosures via `XmlPullParser`; refreshes expiring enclosure URLs by re-fetching the owning feed source.
-    - `HackerTubeDatasetSource`: Parses explicit user-supplied public JSON/JSONL dataset URLs (no undocumented internal endpoints); supports re-resolution against the owning dataset URL.
+    - `HackerTubeDatasetSource`: Built-in source (`builtin_hackertube`) initialized automatically on first launch; parses public JSON/JSONL recommendation datasets with conditional HTTP caching (`If-None-Match` / `If-Modified-Since` / `304 Not Modified`), deduplication, malformed-line resilience, real category preservation, and `resolverKey` tracking. Never hardcodes undocumented internal web endpoints.
+  - `VideoStreamExtractor`: Extraction seam separating feed discovery from on-demand playback resolution (`UnlinkedNewPipeExtractor` returns honest `ExternalOnly` until `TeamNewPipe/NewPipeExtractor` is linked after SPDX audit; supports `StreamResolution.Restricted` for private/deleted/DRM content).
   - `ShareLinkResolver`: Extracts and classifies URLs received via Android `ACTION_SEND` into Library Inbox.
 
 - **Downloads (`com.example.data.download`)**

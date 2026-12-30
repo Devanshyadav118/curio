@@ -23,11 +23,14 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.ThumbDownOffAlt
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +76,8 @@ fun VideoFeedRow(
     onDownload: (ContentItem) -> Unit,
     onAddToPlaylist: (String, ContentItem) -> Unit,
     onDelete: ((ContentItem) -> Unit)? = null,
+    onToggleFavorite: ((ContentItem) -> Unit)? = null,
+    onDismiss: ((ContentItem) -> Unit)? = null,
     isFeatured: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -201,11 +206,18 @@ fun VideoFeedRow(
                 Spacer(modifier = Modifier.height(3.dp))
                 val metaParts = buildList {
                     add(item.creator)
-                    Formatters.formatViews(item.viewCount)?.let(this::add)
-                    Formatters.formatTimestamp(item.publishedAtEpochMs)?.let(this::add)
-                    if (!item.canPlayDirectly && item.viewCount == null && item.publishedAtEpochMs == null) {
-                        add(stringResource(R.string.label_external_only))
+                    item.mentionCount?.takeIf { it > 0 }?.let { count ->
+                        add(
+                            if (count == 1) {
+                                stringResource(R.string.label_hn_mentions_single, count)
+                            } else {
+                                stringResource(R.string.label_hn_mentions_plural, count)
+                            },
+                        )
                     }
+                    Formatters.formatViews(item.viewCount)?.let(this::add)
+                    Formatters.formatTimestamp(item.lastMentionedAtEpochMs ?: item.publishedAtEpochMs)?.let(this::add)
+                    if (item.isFavorite) add(stringResource(R.string.action_liked))
                     if (item.isCompleted) add(stringResource(R.string.label_completed))
                 }
                 Text(
@@ -233,6 +245,26 @@ fun VideoFeedRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    if (onToggleFavorite != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (item.isFavorite) stringResource(R.string.action_liked)
+                                    else stringResource(R.string.action_like),
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (item.isFavorite) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onToggleFavorite(item)
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_watch_later)) },
                         leadingIcon = {
@@ -295,6 +327,16 @@ fun VideoFeedRow(
                             onOpenExternal(item)
                         },
                     )
+                    if (onDismiss != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_not_interested)) },
+                            leadingIcon = { Icon(Icons.Outlined.ThumbDownOffAlt, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onDismiss(item)
+                            },
+                        )
+                    }
                     if (onDelete != null) {
                         HorizontalDivider()
                         DropdownMenuItem(

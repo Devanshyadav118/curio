@@ -15,22 +15,26 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.CurioPreferences
+import com.example.model.RecommendationSignalsSummary
 import com.example.model.ThemePreference
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     preferences: CurioPreferences,
+    recommendationSignals: RecommendationSignalsSummary,
     onDismiss: () -> Unit,
     onThemeChange: (ThemePreference) -> Unit,
     onSpeedChange: (Float) -> Unit,
@@ -38,6 +42,7 @@ fun SettingsSheet(
     onHideShortFormChange: (Boolean) -> Unit,
     onGesturesChange: (Boolean) -> Unit,
     onSessionMinutesChange: (Int) -> Unit,
+    onResetPersonalization: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -143,6 +148,33 @@ fun SettingsSheet(
                         ),
                     )
                 }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Text(stringResource(R.string.settings_recommendations_title), style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = stringResource(
+                    R.string.settings_recommendations_signals,
+                    recommendationSignals.likedCount,
+                    recommendationSignals.watchedCount,
+                    recommendationSignals.dismissedCount,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(R.string.settings_recommendations_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onResetPersonalization,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_reset_recommendations_button"),
+            ) {
+                Text(stringResource(R.string.settings_reset_recommendations))
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

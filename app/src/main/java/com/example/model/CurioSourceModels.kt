@@ -77,6 +77,9 @@ data class SourceCapabilities(
 
 object CurioCategories {
     const val FOR_YOU = "For You"
+    const val RECENT = "Recent"
+    const val LONGS = "Longs"
+    val COLLECTION_CHIPS = listOf(FOR_YOU, RECENT, LONGS)
     val ALL_TOPICS = listOf(
         FOR_YOU,
         "Technology",
@@ -108,6 +111,11 @@ sealed interface StreamResolution {
     ) : StreamResolution
 
     data class Unavailable(
+        val reason: String,
+    ) : StreamResolution
+
+    data class Restricted(
+        val canonicalUrl: String,
         val reason: String,
     ) : StreamResolution
 }

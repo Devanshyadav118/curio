@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -33,6 +35,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,9 +52,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ContentItem
 import com.example.model.CurioCategories
+import com.example.model.DatasetImportState
 import com.example.ui.components.ActiveSessionBar
 import com.example.ui.components.CurioWordmark
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.ErrorBanner
+import com.example.ui.components.Formatters
 import com.example.ui.components.VideoFeedRow
 import com.example.ui.viewmodel.CurioMainUiState
 
@@ -63,13 +69,16 @@ fun HomeScreen(
     onLoadMore: () -> Unit,
     onOpenItem: (ContentItem) -> Unit,
     onOpenExternal: (ContentItem) -> Unit,
+    onToggleFavorite: (ContentItem) -> Unit,
     onToggleWatchLater: (ContentItem) -> Unit,
     onToggleCompleted: (ContentItem) -> Unit,
+    onDismissItem: (ContentItem) -> Unit,
     onDownload: (ContentItem) -> Unit,
     onAddToPlaylist: (String, ContentItem) -> Unit,
     onDeleteItem: (ContentItem) -> Unit,
     onOpenAddSheet: () -> Unit,
     onOpenDiscover: () -> Unit,
+    onRetrySync: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSessionSetup: () -> Unit,
@@ -77,19 +86,12 @@ fun HomeScreen(
     onEndSession: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val query = uiState.homeSearchQuery.trim().lowercase()
-    val filtered = uiState.allItems.filter { item ->
-        val matchesCategory = uiState.selectedCategory == CurioCategories.FOR_YOU ||
-            item.category.equals(uiState.selectedCategory, ignoreCase = true)
-        val matchesQuery = query.isEmpty() ||
-            item.title.lowercase().contains(query) ||
-            item.creator.lowercase().contains(query) ||
-            item.sourceName.lowercase().contains(query)
-        matchesCategory && matchesQuery
-    }
-    val visibleItems = filtered.take(uiState.homePageLimit)
-    val hasMore = filtered.size > visibleItems.size
+    val ranked = uiState.homeRankedItems
+    val visibleItems = ranked.take(uiState.homePageLimit)
+    val hasMore = ranked.size > visibleItems.size
     val inboxCount = uiState.inboxItems.size
+    val importState = uiState.importState
+    val isImporting = uiState.isSyncingBuiltIn || (importState?.isInProgress == true)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -100,7 +102,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
         ) {
-            // Top bar: Curio logo + Inbox notifications + Settings/Profile
+            // Top bar: Curio logo + Refresh + Add + Inbox + Settings
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -108,6 +110,24 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CurioWordmark(modifier = Modifier.weight(1f))
+                IconButton(
+                    onClick = onRetrySync,
+                    enabled = !isImporting,
+                    modifier = Modifier.testTag("home_refresh_button"),
+                ) {
+                    if (isImporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.action_refresh),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
                 IconButton(
                     onClick = onOpenAddSheet,
                     modifier = Modifier.testTag("home_add_button"),
@@ -148,7 +168,7 @@ fun HomeScreen(
                 }
             }
 
-            // Search bar (neutral light grey)
+            // Search bar
             OutlinedTextField(
                 value = uiState.homeSearchQuery,
                 onValueChange = onSearchChange,
@@ -181,7 +201,7 @@ fun HomeScreen(
                     .testTag("home_search_input"),
             )
 
-            // Horizontally scrollable topic filter chips (Red accent when selected)
+            // Filter chips: For You | Recent | Longs | real topics
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,7 +209,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CurioCategories.ALL_TOPICS.forEach { topic ->
+                uiState.availableCategories.forEach { topic ->
                     val selected = uiState.selectedCategory == topic
                     FilterChip(
                         selected = selected,
@@ -211,9 +231,35 @@ fun HomeScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             when {
-                uiState.isLoading -> {
+                uiState.isLoading || (isImporting && uiState.allItems.isEmpty()) -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp),
+                        ) {
+                            if (importState != null && importState.progressPercent > 0) {
+                                LinearProgressIndicator(
+                                    progress = { importState.progressPercent / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                            }
+                            Text(
+                                text = stringResource(R.string.home_syncing_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = importProgressSubtitle(importState),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -222,6 +268,50 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     ) {
+                        // Live background import progress bar while user already browses initial API items
+                        if (importState?.isInProgress == true && uiState.allItems.isNotEmpty()) {
+                            item(key = "home_import_progress") {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 12.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = importProgressSubtitle(importState),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { (importState.progressPercent / 100f).coerceIn(0.05f, 1f) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Non-blocking error/retry banner when cached Room items are already visible
+                        val builtInError = uiState.builtInSyncError
+                        if (uiState.allItems.isNotEmpty() && !builtInError.isNullOrBlank()) {
+                            item(key = "home_sync_error_banner") {
+                                ErrorBanner(
+                                    message = builtInError,
+                                    onRetry = onRetrySync,
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 12.dp),
+                                )
+                            }
+                        }
+
                         // Active Session Bar OR compact Intentional Session launcher
                         item(key = "session_banner") {
                             if (uiState.activeSession != null) {
@@ -284,14 +374,31 @@ fun HomeScreen(
                         if (uiState.allItems.isEmpty()) {
                             item(key = "home_empty") {
                                 EmptyStateView(
-                                    title = stringResource(R.string.home_empty_title),
-                                    body = stringResource(R.string.home_empty_body),
+                                    title = if (!builtInError.isNullOrBlank()) {
+                                        stringResource(R.string.home_empty_error_title)
+                                    } else {
+                                        stringResource(R.string.home_empty_title)
+                                    },
+                                    body = builtInError ?: stringResource(R.string.home_empty_body),
                                     icon = Icons.Rounded.VideoLibrary,
-                                    primaryActionLabel = stringResource(R.string.action_add_stream),
-                                    onPrimaryAction = onOpenAddSheet,
-                                    primaryTestTag = "home_empty_add_button",
-                                    secondaryActionLabel = stringResource(R.string.nav_discover),
+                                    primaryActionLabel = stringResource(R.string.action_retry),
+                                    onPrimaryAction = onRetrySync,
+                                    primaryTestTag = "home_empty_retry_button",
+                                    secondaryActionLabel = stringResource(R.string.discover_manage_sources),
                                     onSecondaryAction = onOpenDiscover,
+                                    secondaryTestTag = "home_empty_discover_button",
+                                )
+                            }
+                        } else if (visibleItems.isEmpty() && uiState.selectedCategory == CurioCategories.LONGS) {
+                            item(key = "home_longs_empty") {
+                                EmptyStateView(
+                                    title = stringResource(R.string.home_longs_empty_title),
+                                    body = stringResource(R.string.home_longs_empty_body),
+                                    icon = Icons.Rounded.Schedule,
+                                    primaryActionLabel = stringResource(R.string.action_refresh),
+                                    onPrimaryAction = onRetrySync,
+                                    secondaryActionLabel = stringResource(R.string.action_clear_search),
+                                    onSecondaryAction = { onCategorySelected(CurioCategories.FOR_YOU) },
                                 )
                             }
                         } else if (visibleItems.isEmpty()) {
@@ -308,19 +415,20 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            // First item rendered prominently as Featured
                             items(
                                 items = visibleItems,
                                 key = { it.id },
                             ) { item ->
-                                val isFeatured = item.id == visibleItems.first().id && query.isEmpty()
+                                val isFeatured = item.id == visibleItems.first().id && uiState.homeSearchQuery.isBlank()
                                 VideoFeedRow(
                                     item = item,
                                     playlists = uiState.playlists,
                                     onOpen = onOpenItem,
                                     onOpenExternal = onOpenExternal,
+                                    onToggleFavorite = onToggleFavorite,
                                     onToggleWatchLater = onToggleWatchLater,
                                     onToggleCompleted = onToggleCompleted,
+                                    onDismiss = onDismissItem,
                                     onDownload = onDownload,
                                     onAddToPlaylist = onAddToPlaylist,
                                     onDelete = onDeleteItem,
@@ -333,7 +441,6 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(12.dp))
                             }
 
-                            // Finite feed: explicit Load More button (no infinite scrolling)
                             if (hasMore) {
                                 item(key = "load_more") {
                                     Box(
@@ -348,7 +455,7 @@ fun HomeScreen(
                                                 .fillMaxWidth()
                                                 .testTag("home_load_more_button"),
                                         ) {
-                                            Text(stringResource(R.string.action_load_more))
+                                            Text("${stringResource(R.string.action_load_more)} (${ranked.size - visibleItems.size} remaining)")
                                         }
                                     }
                                 }
@@ -358,5 +465,26 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun importProgressSubtitle(state: DatasetImportState?): String {
+    if (state == null) return stringResource(R.string.home_syncing_body)
+    return when (state.status) {
+        DatasetImportState.STATUS_DOWNLOADING -> {
+            val sizeText = Formatters.formatBytes(state.bytesDownloaded)
+            val totalText = Formatters.formatBytes(state.totalBytes)
+            val summary = if (sizeText != null && totalText != null) "$sizeText / $totalText" else "${state.progressPercent}%"
+            stringResource(R.string.home_importing_downloading, summary)
+        }
+        DatasetImportState.STATUS_IMPORTING -> stringResource(
+            R.string.home_importing_phase,
+            state.phase ?: "catalogue",
+            state.videosImported,
+            state.topicsImported,
+            state.mentionsImported,
+        )
+        else -> stringResource(R.string.home_syncing_body)
     }
 }

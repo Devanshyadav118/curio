@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,11 +60,12 @@ import com.example.ui.components.VideoFeedRow
 import com.example.ui.viewmodel.CurioMainUiState
 
 enum class LibrarySection(val labelRes: Int) {
+    LIKED(R.string.library_tab_liked),
     WATCH_LATER(R.string.library_tab_watch_later),
-    INBOX(R.string.library_tab_inbox),
-    PLAYLISTS(R.string.library_tab_playlists),
     CONTINUE(R.string.library_tab_continue),
     HISTORY(R.string.library_tab_history),
+    PLAYLISTS(R.string.library_tab_playlists),
+    INBOX(R.string.library_tab_inbox),
     ALL_SAVED(R.string.library_tab_saved),
 }
 
@@ -73,8 +75,10 @@ fun LibraryScreen(
     initialSection: LibrarySection,
     onOpenItem: (ContentItem) -> Unit,
     onOpenExternal: (ContentItem) -> Unit,
+    onToggleFavorite: (ContentItem) -> Unit,
     onToggleWatchLater: (ContentItem) -> Unit,
     onToggleCompleted: (ContentItem) -> Unit,
+    onDismissItem: (ContentItem) -> Unit,
     onDownload: (ContentItem) -> Unit,
     onAddToPlaylist: (String, ContentItem) -> Unit,
     onDeleteItem: (ContentItem) -> Unit,
@@ -146,6 +150,7 @@ fun LibraryScreen(
             ) {
                 LibrarySection.entries.forEach { section ->
                     val countSuffix = when (section) {
+                        LibrarySection.LIKED -> uiState.likedItems.size.takeIf { it > 0 }?.let { " ($it)" }.orEmpty()
                         LibrarySection.INBOX -> uiState.inboxItems.size.takeIf { it > 0 }?.let { " ($it)" }.orEmpty()
                         LibrarySection.WATCH_LATER -> uiState.watchLaterItems.size.takeIf { it > 0 }?.let { " ($it)" }.orEmpty()
                         else -> ""
@@ -169,6 +174,23 @@ fun LibraryScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             when (selectedSection) {
+                LibrarySection.LIKED -> ContentListSection(
+                    items = uiState.likedItems,
+                    emptyTitle = stringResource(R.string.library_tab_liked),
+                    emptyBody = stringResource(R.string.library_empty_liked),
+                    emptyIcon = Icons.Rounded.ThumbUp,
+                    uiState = uiState,
+                    onOpenItem = onOpenItem,
+                    onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
+                    onToggleWatchLater = onToggleWatchLater,
+                    onToggleCompleted = onToggleCompleted,
+                    onDismissItem = onDismissItem,
+                    onDownload = onDownload,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onDeleteItem = onDeleteItem,
+                )
+
                 LibrarySection.WATCH_LATER -> ContentListSection(
                     items = uiState.watchLaterItems,
                     emptyTitle = stringResource(R.string.library_tab_watch_later),
@@ -177,8 +199,10 @@ fun LibraryScreen(
                     uiState = uiState,
                     onOpenItem = onOpenItem,
                     onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
                     onToggleWatchLater = onToggleWatchLater,
                     onToggleCompleted = onToggleCompleted,
+                    onDismissItem = onDismissItem,
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDeleteItem = onDeleteItem,
@@ -326,8 +350,10 @@ fun LibraryScreen(
                     uiState = uiState,
                     onOpenItem = onOpenItem,
                     onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
                     onToggleWatchLater = onToggleWatchLater,
                     onToggleCompleted = onToggleCompleted,
+                    onDismissItem = onDismissItem,
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDeleteItem = onDeleteItem,
@@ -341,8 +367,10 @@ fun LibraryScreen(
                     uiState = uiState,
                     onOpenItem = onOpenItem,
                     onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
                     onToggleWatchLater = onToggleWatchLater,
                     onToggleCompleted = onToggleCompleted,
+                    onDismissItem = onDismissItem,
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDeleteItem = onDeleteItem,
@@ -356,8 +384,10 @@ fun LibraryScreen(
                     uiState = uiState,
                     onOpenItem = onOpenItem,
                     onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
                     onToggleWatchLater = onToggleWatchLater,
                     onToggleCompleted = onToggleCompleted,
+                    onDismissItem = onDismissItem,
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDeleteItem = onDeleteItem,
@@ -429,8 +459,10 @@ private fun ContentListSection(
     uiState: CurioMainUiState,
     onOpenItem: (ContentItem) -> Unit,
     onOpenExternal: (ContentItem) -> Unit,
+    onToggleFavorite: (ContentItem) -> Unit,
     onToggleWatchLater: (ContentItem) -> Unit,
     onToggleCompleted: (ContentItem) -> Unit,
+    onDismissItem: (ContentItem) -> Unit,
     onDownload: (ContentItem) -> Unit,
     onAddToPlaylist: (String, ContentItem) -> Unit,
     onDeleteItem: (ContentItem) -> Unit,
@@ -450,8 +482,10 @@ private fun ContentListSection(
                     playlists = uiState.playlists,
                     onOpen = onOpenItem,
                     onOpenExternal = onOpenExternal,
+                    onToggleFavorite = onToggleFavorite,
                     onToggleWatchLater = onToggleWatchLater,
                     onToggleCompleted = onToggleCompleted,
+                    onDismiss = onDismissItem,
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDelete = onDeleteItem,

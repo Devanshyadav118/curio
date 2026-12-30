@@ -211,20 +211,46 @@ fun CurioApp(
         if (activePlayback != null) {
             val req = activePlayback!!
             val latestItem = uiState.allItems.firstOrNull { it.id == req.item.id } ?: req.item
+            val videoKey = remember(latestItem.id, latestItem.resolverKey, latestItem.canonicalUrl) {
+                latestItem.resolverKey
+                    ?: latestItem.canonicalUrl.substringAfter("v=", "").substringBefore("&").ifBlank { latestItem.id }
+            }
+            val mentions by remember(videoKey) {
+                mainViewModel.observeMentionsForVideo(videoKey)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val relatedItems by remember(latestItem.id, videoKey) {
+                mainViewModel.observeRelatedForVideo(latestItem.id, videoKey)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+            LaunchedEffect(latestItem.id) {
+                mainViewModel.refreshVideoDetail(latestItem)
+            }
+
             NewPlayerHostScreen(
                 item = latestItem,
                 offlineLocalPath = req.offlinePath,
                 queue = req.queue,
+                mentions = mentions,
+                relatedItems = relatedItems,
                 onResolveStream = { item, force -> mainViewModel.resolveStreamForItem(item, force) },
                 onOpenExternal = openExternalWithTarget,
+                onToggleFavorite = mainViewModel::toggleFavorite,
                 onToggleWatchLater = mainViewModel::toggleWatchLater,
                 onToggleCompleted = mainViewModel::toggleCompleted,
+                onDismiss = mainViewModel::dismissRecommendation,
                 onDownload = requestDownload,
                 onSelectQueueItem = { next ->
                     activePlayback = ActivePlaybackRequest(
                         item = next,
                         queue = req.queue,
                         offlinePath = uiState.completedDownloadsMap[next.id],
+                    )
+                },
+                onOpenRelated = { related ->
+                    activePlayback = ActivePlaybackRequest(
+                        item = related,
+                        queue = listOf(related),
+                        offlinePath = uiState.completedDownloadsMap[related.id],
                     )
                 },
                 onBack = { activePlayback = null },
@@ -309,13 +335,16 @@ fun CurioApp(
                                 onLoadMore = mainViewModel::loadMoreHomeItems,
                                 onOpenItem = openItem,
                                 onOpenExternal = openExternal,
+                                onToggleFavorite = mainViewModel::toggleFavorite,
                                 onToggleWatchLater = mainViewModel::toggleWatchLater,
                                 onToggleCompleted = mainViewModel::toggleCompleted,
+                                onDismissItem = mainViewModel::dismissRecommendation,
                                 onDownload = requestDownload,
                                 onAddToPlaylist = mainViewModel::addItemToPlaylist,
                                 onDeleteItem = mainViewModel::deleteItem,
                                 onOpenAddSheet = { showAddSheet = true },
                                 onOpenDiscover = { currentTab = TopLevelTab.DISCOVER },
+                                onRetrySync = mainViewModel::retryBuiltInSync,
                                 onOpenInbox = {
                                     libraryInitialSection = LibrarySection.INBOX
                                     currentTab = TopLevelTab.LIBRARY
@@ -330,6 +359,8 @@ fun CurioApp(
                                 uiState = uiState,
                                 onSourceFilterSelected = mainViewModel::selectDiscoverSource,
                                 onSearchChange = mainViewModel::onDiscoverSearchChange,
+                                onSelectArea = mainViewModel::selectDiscoverArea,
+                                onSelectTopic = mainViewModel::selectDiscoverTopic,
                                 onProbeUrlChange = mainViewModel::onProbeUrlChange,
                                 onInspectUrl = mainViewModel::inspectUrl,
                                 onSaveProbedStream = { probe ->
@@ -352,6 +383,10 @@ fun CurioApp(
                                 onAddFeedSource = mainViewModel::addFeedSource,
                                 onSyncFeed = mainViewModel::syncFeed,
                                 onDeleteFeed = mainViewModel::removeFeedSource,
+                                onToggleFeedEnabled = mainViewModel::toggleFeedEnabled,
+                                onConfigureHackerTubeUrl = mainViewModel::configureBuiltInHackerTubeUrl,
+                                onRefreshBuiltIn = mainViewModel::retryBuiltInSync,
+                                onImportFullDataset = mainViewModel::importFullDataset,
                             )
 
                             TopLevelTab.LIBRARY -> LibraryScreen(
@@ -359,8 +394,10 @@ fun CurioApp(
                                 initialSection = libraryInitialSection,
                                 onOpenItem = openItem,
                                 onOpenExternal = openExternal,
+                                onToggleFavorite = mainViewModel::toggleFavorite,
                                 onToggleWatchLater = mainViewModel::toggleWatchLater,
                                 onToggleCompleted = mainViewModel::toggleCompleted,
+                                onDismissItem = mainViewModel::dismissRecommendation,
                                 onDownload = requestDownload,
                                 onAddToPlaylist = mainViewModel::addItemToPlaylist,
                                 onDeleteItem = mainViewModel::deleteItem,
@@ -419,6 +456,7 @@ fun CurioApp(
         if (showSettingsSheet) {
             SettingsSheet(
                 preferences = uiState.preferences,
+                recommendationSignals = uiState.recommendationSignals,
                 onDismiss = { showSettingsSheet = false },
                 onThemeChange = mainViewModel::setThemePreference,
                 onSpeedChange = mainViewModel::setDefaultSpeed,
@@ -426,6 +464,7 @@ fun CurioApp(
                 onHideShortFormChange = mainViewModel::setHideShortForm,
                 onGesturesChange = mainViewModel::setGesturesEnabled,
                 onSessionMinutesChange = mainViewModel::setDefaultSessionMinutes,
+                onResetPersonalization = mainViewModel::resetPersonalization,
             )
         }
 

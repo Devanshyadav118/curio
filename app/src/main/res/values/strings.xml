@@ -23,6 +23,9 @@
     <string name="action_remove">Remove</string>
     <string name="action_delete">Delete</string>
     <string name="action_dismiss">Dismiss</string>
+    <string name="action_not_interested">Not interested</string>
+    <string name="action_like">Like</string>
+    <string name="action_liked">Liked</string>
     <string name="action_back">Back</string>
     <string name="action_done">Done</string>
     <string name="action_load_more">Load more</string>
@@ -46,6 +49,8 @@
     <string name="label_in_library">In library</string>
     <string name="label_completed">Completed</string>
     <string name="label_external_only">External link</string>
+    <string name="label_hn_mentions_single">%1$d HN mention</string>
+    <string name="label_hn_mentions_plural">%1$d HN mentions</string>
 
     <!-- Sources -->
     <string name="source_hackertube">HackerTube</string>
@@ -56,55 +61,82 @@
     <string name="source_youtube">YouTube</string>
 
     <!-- Home -->
-    <string name="home_search_hint">Search your videos and feeds</string>
+    <string name="home_search_hint">Search videos, channels, and topics</string>
     <string name="home_featured_label">Featured</string>
-    <string name="home_empty_title">No videos on your deck yet</string>
-    <string name="home_empty_body">Curio never fills your feed with fabricated content. Add an RSS feed, import the public HackerTube dataset, add a direct stream URL, or pick a local video to get started.</string>
-    <string name="home_filter_empty_title">Nothing matches this topic</string>
-    <string name="home_filter_empty_body">Try another category chip or clear your search query.</string>
+    <string name="home_syncing_title">Loading HackerTube catalogue…</string>
+    <string name="home_syncing_body">Connecting to HackerTube live API with official ODC-By 1.0 dataset fallback.</string>
+    <string name="home_importing_downloading">Downloading official dataset… %1$s</string>
+    <string name="home_importing_phase">Importing %1$s (%2$d videos • %3$d topics • %4$d mentions)</string>
+    <string name="home_empty_error_title">Could not reach HackerTube</string>
+    <string name="home_empty_unconfigured_title">HackerTube dataset unavailable</string>
+    <string name="home_empty_unconfigured_body">Retry connecting to HackerTube or inspect the built-in source settings in Discover.</string>
+    <string name="home_empty_title">No recommendations loaded yet</string>
+    <string name="home_empty_body">Tap Refresh to connect to HackerTube and import the recommendation catalogue automatically.</string>
+    <string name="home_longs_empty_title">No confirmed 60+ minute videos yet</string>
+    <string name="home_longs_empty_body">The static export omits YouTube video durations. Open any talk to resolve its real duration on demand via NewPipeExtractor, or refresh from the live API.</string>
+    <string name="home_filter_empty_title">Nothing matches this filter</string>
+    <string name="home_filter_empty_body">Try another topic chip or clear your search query.</string>
     <string name="home_session_prompt">Have a few intentional minutes?</string>
     <string name="home_session_sub">Pick a goal and time limit instead of scrolling.</string>
 
     <!-- Discover -->
     <string name="discover_title">Discover</string>
-    <string name="discover_subtitle">Curated feeds and independent sources you control</string>
-    <string name="discover_search_hint">Search or paste stream URL</string>
+    <string name="discover_subtitle">Explore the full HackerTube taxonomy, search mentions, and manage sources</string>
+    <string name="discover_search_hint">Search titles, channels, topics, and HN mentions</string>
+    <string name="discover_search_results">Catalogue results (%1$d)</string>
+    <string name="discover_topics_title">Areas &amp; topics (%1$d)</string>
+    <string name="discover_all_areas">All areas</string>
     <string name="discover_curated_title">Today\'s Curated List</string>
-    <string name="discover_curated_empty">Add an RSS feed or import a HackerTube dataset to populate curated picks from real sources.</string>
+    <string name="discover_curated_empty">Sync HackerTube or add an RSS feed to populate curated picks from real sources.</string>
     <string name="discover_curated_count_single">%1$d item from your sources</string>
     <string name="discover_curated_count_plural">%1$d items from your sources</string>
+    <string name="discover_builtin_section_title">Built-in catalogue</string>
+    <string name="discover_builtin_badge">Built-in</string>
+    <string name="discover_builtin_hackertube_desc">Live API first with official ODC-By 1.0 archive fallback (hackertube.org/download/hackertube-data.zip).</string>
+    <string name="discover_builtin_stats">%1$d videos • %2$d topics • %3$d mentions • %4$d related links</string>
+    <string name="discover_builtin_backend_api">Backend: Live API</string>
+    <string name="discover_builtin_backend_dataset">Backend: Official dataset</string>
+    <string name="discover_builtin_import_full">Import full dataset</string>
+    <string name="discover_builtin_unconfigured">Using official default archive URL.</string>
+    <string name="discover_builtin_configure_url">Dataset URL (advanced)</string>
+    <string name="discover_builtin_dialog_title">Override HackerTube dataset URL</string>
+    <string name="discover_builtin_dialog_hint">https://hackertube.org/download/hackertube-data.zip</string>
+    <string name="discover_builtin_enabled_desc">Automatically refresh when stale</string>
     <string name="discover_inspect_title">Inspect direct stream URL</string>
     <string name="discover_inspect_hint">https://example.com/video.mp4 or .m3u8</string>
     <string name="discover_inspect_action">Inspect</string>
-    <string name="discover_feeds_title">Your sources</string>
-    <string name="discover_feeds_empty">No feeds configured yet. Add any RSS/Atom URL or import the public HackerTube JSON/JSONL dataset URL.</string>
-    <string name="discover_hackertube_note">HackerTube\'s web API routes are undocumented and unstable. Use an explicit public dataset JSON/JSONL URL or exported JSON file for reliable, transparent curation.</string>
+    <string name="discover_feeds_title">Additional sources</string>
+    <string name="discover_feeds_empty">No custom RSS/Atom or dataset feeds added yet.</string>
+    <string name="discover_hackertube_note">Curio tries HackerTube\'s live JSON API first and automatically falls back to the published ODC-By 1.0 zip export. You only need this override if using a mirror.</string>
     <string name="discover_add_feed_title">Add source feed</string>
     <string name="discover_feed_name_hint">Source name</string>
     <string name="discover_feed_url_hint">RSS/Atom or JSON/JSONL URL</string>
-    <string name="discover_section_recent">Recently added</string>
+    <string name="discover_section_recent">Recently recommended</string>
     <string name="discover_section_continue">Continue watching</string>
     <string name="discover_section_tech">Technology &amp; AI</string>
     <string name="discover_section_science">Science &amp; History</string>
     <string name="discover_last_synced">Synced %1$s</string>
     <string name="discover_never_synced">Not synced yet</string>
     <string name="discover_items_count">%1$d items</string>
+    <string name="discover_manage_sources">Manage sources</string>
 
     <!-- Library -->
     <string name="library_title">Library</string>
-    <string name="library_subtitle">Your personal collection and shared links</string>
+    <string name="library_subtitle">Your liked videos, saved lists, and local viewing history</string>
+    <string name="library_tab_liked">Liked</string>
     <string name="library_tab_watch_later">Watch Later</string>
     <string name="library_tab_inbox">Inbox</string>
     <string name="library_tab_playlists">Playlists</string>
     <string name="library_tab_history">History</string>
     <string name="library_tab_continue">Continue</string>
     <string name="library_tab_saved">All Saved</string>
+    <string name="library_empty_liked">No liked videos yet. Like any recommendation to shape your local For You feed.</string>
     <string name="library_empty_watch_later">Your Watch Later list is empty. Use the overflow menu on any item to save it here.</string>
     <string name="library_empty_inbox">No shared links yet. Share a URL from YouTube, Instagram, Reddit, or your browser into Curio to save it here without opening a social feed.</string>
     <string name="library_empty_playlists">No playlists yet. Create a playlist to organize videos and saved links intentionally.</string>
     <string name="library_empty_history">No playback history yet. Items appear here after you play or open them.</string>
     <string name="library_empty_continue">Nothing in progress. Partially watched direct or local videos show up here.</string>
-    <string name="library_empty_saved">No saved items yet. Add streams, feeds, local videos, or share links from other apps.</string>
+    <string name="library_empty_saved">No saved items yet. Curio automatically populates this library from HackerTube.</string>
     <string name="library_create_playlist">New playlist</string>
     <string name="library_playlist_name_hint">Playlist name</string>
     <string name="library_playlist_count_single">%1$d item</string>
@@ -136,7 +168,7 @@
     <string name="downloads_notification_channel_desc">Shows progress for adaptive HLS/DASH offline downloads.</string>
     <string name="downloads_notification_progress_message">Caching adaptive media offline</string>
 
-    <!-- Player -->
+    <!-- Player & Video Detail -->
     <string name="player_speed_label">Speed</string>
     <string name="player_sleep_timer">Sleep timer</string>
     <string name="player_sleep_off">Off</string>
@@ -150,10 +182,13 @@
     <string name="player_external_title">External playback source</string>
     <string name="player_external_body">This item links to an external platform (%1$s) without a permitted direct media stream. Open it in its official app or browser instead.</string>
     <string name="player_offline_badge">Playing offline copy</string>
-    <string name="player_engine_note">No parallel Media3 player UI is retained. This screen attaches TeamNewPipe NewPlayer once the pinned Codeberg composite build is configured with -Pcurio.newplayer.dir and SPDX-verified.</string>
-    <string name="newplayer_pending_title">Awaiting NewPlayer module</string>
-    <string name="newplayer_resolving_stream">Resolving fresh stream…</string>
-    <string name="newplayer_stream_ready">Direct stream resolved and ready</string>
+    <string name="player_engine_note">Streams resolve on demand via TeamNewPipe NewPipeExtractor. Embedded playback attaches TeamNewPipe NewPlayer once the pinned Codeberg composite build is configured with -Pcurio.newplayer.dir (no parallel Media3 player UI).</string>
+    <string name="newplayer_pending_title">Stream resolved • NewPlayer host</string>
+    <string name="newplayer_resolving_stream">Resolving stream via NewPipeExtractor…</string>
+    <string name="newplayer_stream_ready">Playable stream resolved and ready</string>
+    <string name="detail_why_hn_likes">Why Hacker News likes it</string>
+    <string name="detail_hn_mentions_title">Hacker News mentions (%1$d)</string>
+    <string name="detail_related_videos">Related videos</string>
 
     <!-- Intentional Session -->
     <string name="session_setup_title">Start intentional session</string>
@@ -161,7 +196,7 @@
     <string name="session_goal_label">Goal</string>
     <string name="session_topic_label">Topic</string>
     <string name="session_duration_label">Duration</string>
-    <string name="session_empty_queue">No items match this topic yet. Add videos or feeds first to build a session queue.</string>
+    <string name="session_empty_queue">No items match this topic yet. Refresh HackerTube or add feeds first to build a session queue.</string>
     <string name="session_summary_title">Session complete</string>
     <string name="session_summary_time">Time spent</string>
     <string name="session_summary_completed">Completed</string>
@@ -182,8 +217,12 @@
     <string name="settings_hide_shorts_desc">Filters known short clips when duration is reported.</string>
     <string name="settings_gestures">Player gestures</string>
     <string name="settings_default_session">Default session length</string>
+    <string name="settings_recommendations_title">Local recommendations</string>
+    <string name="settings_recommendations_signals">%1$d liked • %2$d watched • %3$d dismissed</string>
+    <string name="settings_recommendations_desc">All signals stay on your device with no account required. Likes boost matching topics and related videos; watched items demote; dismissed items stay hidden.</string>
+    <string name="settings_reset_recommendations">Reset personalization</string>
     <string name="settings_about">Open-source &amp; licensing</string>
-    <string name="settings_about_desc">Curio is independent and local-first. No accounts, no ads, no tracking. See LICENSE_AUDIT.md and THIRD_PARTY_NOTICES.md in the repository.</string>
+    <string name="settings_about_desc">Curio is independent and local-first. HackerTube dataset is ODC-By 1.0 (attributed to HackerTube and open-index/hacker-news); YouTube video rights belong to their creators. See SOURCES_AND_ATTRIBUTION.md and THIRD_PARTY_NOTICES.md.</string>
 
     <!-- Share / Add Sheet -->
     <string name="add_sheet_title">Add to Curio</string>

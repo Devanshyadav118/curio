@@ -12,13 +12,15 @@ Exact active dependencies, test dependencies, build plugins, and bundled font as
 | `androidx.lifecycle:lifecycle-runtime-compose` | `2.8.7` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | `collectAsStateWithLifecycle` |
 | `androidx.lifecycle:lifecycle-viewmodel-compose` | `2.8.7` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Compose `viewModel()` integration |
 | `androidx.compose:compose-bom` (UI, Graphics, Tooling Preview, Material 3, Material Icons Core & Extended) | `2026.06.01` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Declarative UI and Material Design 3 components |
-| `androidx.room:room-runtime`, `room-ktx`, `room-compiler` (KSP) | `2.7.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Local SQLite persistence (`curio.db`, schema v3) |
+| `androidx.room:room-runtime`, `room-ktx`, `room-compiler` (KSP) | `2.7.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Local SQLite persistence (`curio.db`, schema v5) |
 | `androidx.datastore:datastore-preferences` | `1.1.7` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Local user preferences storage |
 | `androidx.work:work-runtime-ktx` | `2.10.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Resumable progressive HTTP download worker |
 | `androidx.media3:media3-exoplayer`, `media3-exoplayer-hls`, `media3-exoplayer-dash`, `media3-database`, `media3-datasource-okhttp` *(note: `media3-ui` is disabled)* | `1.11.2` | `Apache-2.0` | `https://github.com/androidx/media` | Internal playback stack for NewPlayer & active adaptive HLS/DASH `DownloadService` |
+| `com.github.teamnewpipe:NewPipeExtractor` (via JitPack) | `v0.27.2` | `GPL-3.0-or-later` | `https://github.com/TeamNewPipe/NewPipeExtractor` | On-demand YouTube stream URL & metadata extraction |
+| `com.android.tools:desugar_jdk_libs_nio` | `2.1.5` | `GPL-2.0-with-classpath-exception` | `https://github.com/google/desugar_jdk_libs` | Core library desugaring (`nio`/`time`) for `minSdk = 24` |
 | `com.google.dagger:hilt-android`, `hilt-compiler` (KSP) | `2.61` | `Apache-2.0` | `https://github.com/google/dagger` | Host DI graph required by TeamNewPipe NewPlayer |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core`, `kotlinx-coroutines-android` | `1.10.2` | `Apache-2.0` | `https://github.com/Kotlin/kotlinx.coroutines` | Structured concurrency & reactive `Flow` |
-| `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | `https://github.com/square/okhttp` | Feed fetches, URL probing, share capture, HTTP Range downloads |
+| `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | `https://github.com/square/okhttp` | HackerTube API/zip, feeds, probing, share capture, HTTP Range downloads, NewPipeExtractor `Downloader` |
 | `io.coil-kt:coil-compose` | `2.7.0` | `Apache-2.0` | `https://github.com/coil-kt/coil` | Asynchronous thumbnail loading |
 
 ## Build Toolchain & Plugins
