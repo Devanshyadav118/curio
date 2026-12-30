@@ -50,6 +50,13 @@ Curio is an independent, local-first, open-source Android application for intent
 ./gradlew :app:testDebugUnitTest
 ```
 
+### Publishing an APK to GitHub Releases
+
+Curio includes `.github/workflows/release-apk.yml`. Push a version tag (`v*`) or open **Actions → Release APK → Run workflow** on GitHub to run tests, build the APK with a SHA-256 checksum, and attach it automatically under **Releases**.
+
+- Without release secrets configured, the workflow publishes an installable debug-signed APK (`curio-<tag>-debug.apk`).
+- With `RELEASE_KEYSTORE_BASE64` (alias `upload`), `STORE_PASSWORD`, and `KEY_PASSWORD` repository secrets configured, it publishes a signed release APK (`curio-<tag>-release.apk`).
+
 ### Attaching TeamNewPipe NewPlayer (Composite Build Hook)
 
 After verifying a pinned Codeberg commit/tag of `TeamNewPipe/NewPlayer` and its exact SPDX licence headers:
