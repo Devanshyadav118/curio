@@ -38,6 +38,14 @@ fun ContentItemEntity.toDomain(): ContentItem = ContentItem(
     resolverKey = resolverKey,
     streamResolvedAtEpochMs = streamResolvedAtEpochMs,
     streamExpiresAtEpochMs = streamExpiresAtEpochMs,
+    isDismissed = isDismissed,
+    recommendationScore = recommendationScore,
+    mentionCount = mentionCount,
+    lastMentionedAtEpochMs = lastMentionedAtEpochMs,
+    whyHnLikesIt = whyHnLikesIt,
+    topicsCsv = topicsCsv,
+    areaName = areaName,
+    isLongForm = isLongForm,
 )
 
 fun ContentItem.toEntity(): ContentItemEntity = ContentItemEntity(
@@ -70,6 +78,52 @@ fun ContentItem.toEntity(): ContentItemEntity = ContentItemEntity(
     resolverKey = resolverKey,
     streamResolvedAtEpochMs = streamResolvedAtEpochMs,
     streamExpiresAtEpochMs = streamExpiresAtEpochMs,
+    isDismissed = isDismissed,
+    recommendationScore = recommendationScore,
+    mentionCount = mentionCount,
+    lastMentionedAtEpochMs = lastMentionedAtEpochMs,
+    whyHnLikesIt = whyHnLikesIt,
+    topicsCsv = topicsCsv,
+    areaName = areaName,
+    isLongForm = isLongForm,
+)
+
+fun HackerTubeTopicEntity.toDomain() = com.example.model.HackerTubeTopic(
+    id = id,
+    name = name,
+    areaId = areaId,
+    areaName = areaName,
+    description = description,
+    videoCount = videoCount,
+)
+
+fun HackerTubeMentionEntity.toDomain() = com.example.model.HackerTubeMention(
+    id = id,
+    videoId = videoId,
+    stance = stance,
+    quote = quote,
+    commentText = commentText,
+    author = author,
+    hnUrl = hnUrl,
+    mentionedAtEpochMs = mentionedAtEpochMs,
+)
+
+fun DatasetImportStateEntity.toDomain() = com.example.model.DatasetImportState(
+    sourceId = sourceId,
+    status = status,
+    phase = phase,
+    progressPercent = progressPercent,
+    bytesDownloaded = bytesDownloaded,
+    totalBytes = totalBytes,
+    videosImported = videosImported,
+    mentionsImported = mentionsImported,
+    topicsImported = topicsImported,
+    relatedImported = relatedImported,
+    lastEtag = lastEtag,
+    lastModified = lastModified,
+    lastCompletedAtEpochMs = lastCompletedAtEpochMs,
+    lastError = lastError,
+    activeBackend = activeBackend,
 )
 
 fun FeedSourceEntity.toDomain(): FeedSource = FeedSource(
@@ -81,6 +135,11 @@ fun FeedSourceEntity.toDomain(): FeedSource = FeedSource(
     addedAtEpochMs = addedAtEpochMs,
     lastSyncedAtEpochMs = lastSyncedAtEpochMs,
     lastItemCount = lastItemCount,
+    isBuiltIn = isBuiltIn,
+    isEnabled = isEnabled,
+    etag = etag,
+    lastModified = lastModified,
+    lastSyncError = lastSyncError,
 )
 
 fun FeedSource.toEntity(): FeedSourceEntity = FeedSourceEntity(
@@ -92,6 +151,11 @@ fun FeedSource.toEntity(): FeedSourceEntity = FeedSourceEntity(
     addedAtEpochMs = addedAtEpochMs,
     lastSyncedAtEpochMs = lastSyncedAtEpochMs,
     lastItemCount = lastItemCount,
+    isBuiltIn = isBuiltIn,
+    isEnabled = isEnabled,
+    etag = etag,
+    lastModified = lastModified,
+    lastSyncError = lastSyncError,
 )
 
 fun DownloadTaskEntity.toDomain(): DownloadTask = DownloadTask(

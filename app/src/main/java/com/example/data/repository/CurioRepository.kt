@@ -4,12 +4,26 @@ import com.example.data.remote.MediaProbeResult
 import com.example.model.ContentItem
 import com.example.model.ContentSourceType
 import com.example.model.CurioPreferences
+import com.example.model.DatasetImportState
 import com.example.model.DownloadTask
 import com.example.model.FeedSource
+import com.example.model.HackerTubeMention
+import com.example.model.HackerTubeTopic
 import com.example.model.Playlist
 import com.example.model.StreamResolution
 import com.example.model.ThemePreference
 import kotlinx.coroutines.flow.Flow
+
+sealed interface BuiltInSyncOutcome {
+    data object UpToDate : BuiltInSyncOutcome
+    data object NotModified : BuiltInSyncOutcome
+    data class Synced(
+        val itemCount: Int,
+        val backend: String = DatasetImportState.BACKEND_OFFICIAL_DATASET,
+    ) : BuiltInSyncOutcome
+    data class NoEndpointConfigured(val source: FeedSource) : BuiltInSyncOutcome
+    data class Failed(val message: String, val hasCachedItems: Boolean) : BuiltInSyncOutcome
+}
 
 interface CurioRepository {
     val allItems: Flow<List<ContentItem>>
@@ -18,12 +32,22 @@ interface CurioRepository {
     val playlistItemMap: Flow<Map<String, Set<String>>>
     val downloads: Flow<List<DownloadTask>>
     val preferences: Flow<CurioPreferences>
+    val topics: Flow<List<HackerTubeTopic>>
+    val hackerTubeImportState: Flow<DatasetImportState?>
+    val relatedAdjacency: Flow<Map<String, Set<String>>>
+
+    fun observeMentionsForVideo(videoId: String): Flow<List<HackerTubeMention>>
+    fun observeRelatedForVideo(contentId: String, videoKey: String): Flow<List<ContentItem>>
+    suspend fun searchCatalog(query: String): List<ContentItem>
+    suspend fun getVideosForTopic(topicId: String): List<ContentItem>
+    suspend fun refreshVideoDetail(item: ContentItem)
 
     suspend fun getItemById(id: String): ContentItem?
     suspend fun saveItem(item: ContentItem)
     suspend fun setFavorite(id: String, favorite: Boolean)
     suspend fun setWatchLater(id: String, watchLater: Boolean)
     suspend fun setCompleted(id: String, completed: Boolean)
+    suspend fun setDismissed(id: String, dismissed: Boolean)
     suspend fun dismissFromInbox(id: String)
     suspend fun updateNote(id: String, note: String?)
     suspend fun deleteItem(id: String)
@@ -31,12 +55,19 @@ interface CurioRepository {
     suspend fun recordPlayStart(id: String)
     suspend fun savePlaybackProgress(id: String, positionMs: Long, durationMs: Long?)
     suspend fun clearHistory()
+    suspend fun resetPersonalization()
 
     suspend fun probeStreamUrl(url: String): Result<MediaProbeResult>
     suspend fun resolvePlayableStream(item: ContentItem, forceRefresh: Boolean = false): StreamResolution
     suspend fun addDirectStream(url: String, customTitle: String?, customCreator: String?, category: String): Result<ContentItem>
     suspend fun addLocalVideo(uriString: String, displayName: String, mimeType: String?, sizeBytes: Long?): ContentItem
     suspend fun captureSharedText(sharedText: String): Result<ContentItem>
+
+    suspend fun ensureBuiltInSourcesInitialized(): FeedSource
+    suspend fun syncBuiltInHackerTube(forceRefresh: Boolean = false): BuiltInSyncOutcome
+    suspend fun importOfficialDataset(forceRefresh: Boolean = false): BuiltInSyncOutcome
+    suspend fun updateBuiltInHackerTubeUrl(url: String): Result<FeedSource>
+    suspend fun setFeedEnabled(feedId: String, enabled: Boolean)
 
     suspend fun addFeedSource(name: String, feedUrl: String, sourceType: ContentSourceType, category: String): Result<FeedSource>
     suspend fun removeFeedSource(feedId: String)

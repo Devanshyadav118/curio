@@ -21,6 +21,22 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val hackerTubeApiBaseUrl = providers.gradleProperty("curio.hackertube.apiBaseUrl")
+      .orNull
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: "https://hackertube.org"
+    val escapedApiBaseUrl = hackerTubeApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "HACKERTUBE_API_BASE_URL", "\"$escapedApiBaseUrl\"")
+
+    val hackerTubeDatasetUrl = providers.gradleProperty("curio.hackertube.datasetUrl")
+      .orNull
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: "https://hackertube.org/download/hackertube-data.zip"
+    val escapedDatasetUrl = hackerTubeDatasetUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "HACKERTUBE_DATASET_URL", "\"$escapedDatasetUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -57,8 +73,9 @@ android {
     }
   }
   compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    isCoreLibraryDesugaringEnabled = true
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
   }
   buildFeatures {
     compose = true
@@ -116,6 +133,8 @@ dependencies {
   implementation(libs.androidx.media3.database)
   implementation(libs.androidx.media3.datasource.okhttp)
   implementation(libs.hilt.android)
+  implementation(libs.newpipe.extractor)
+  coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

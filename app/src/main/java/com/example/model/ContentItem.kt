@@ -36,7 +36,24 @@ data class ContentItem(
     val resolverKey: String? = null,
     val streamResolvedAtEpochMs: Long? = null,
     val streamExpiresAtEpochMs: Long? = null,
+    val isDismissed: Boolean = false,
+    val recommendationScore: Double? = null,
+    val mentionCount: Int? = null,
+    val lastMentionedAtEpochMs: Long? = null,
+    val whyHnLikesIt: String? = null,
+    val topicsCsv: String? = null,
+    val areaName: String? = null,
+    val isLongForm: Boolean = false,
 ) {
+    val topicList: List<String>
+        get() = topicsCsv
+            ?.split('|')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
+    val isConfirmedLongForm: Boolean
+        get() = isLongForm || (durationMs != null && durationMs >= LONG_FORM_DURATION_MS)
     val capabilities: SourceCapabilities
         get() = SourceCapabilities.forSourceType(
             type = sourceType,
@@ -70,6 +87,7 @@ data class ContentItem(
 
     companion object {
         const val STREAM_EXPIRY_SAFETY_BUFFER_MS = 30_000L
+        const val LONG_FORM_DURATION_MS = 60L * 60L * 1000L
     }
 }
 

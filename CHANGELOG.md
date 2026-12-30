@@ -5,13 +5,23 @@ All notable changes to Curio are recorded here.
 ## Unreleased
 
 ### Added
+- Full native **HackerTube** integration: live API client (`HackerTubeApiClient` covering `/api/feed`, `/api/list`, `/api/browse`, `/api/search`, `/api/video`, `/api/related` with HTTP 429 & HTML guards) with automatic fallback to resumable streaming **`hackertube-data.zip`** import (`HackerTubeZipImporter`, ODC-By 1.0, skipping `embeddings.npy`, preserving user flags across updates).
+- Room schema **v5** migration (`MIGRATION_4_5`) adding `hackertube_topics`, `hackertube_mentions`, `hackertube_related`, `video_topic_cross_ref`, `dataset_import_state`, and recommendation/metadata columns on `content_items`.
+- Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** stream resolution via JitPack (`OkHttpNewPipeDownloader`, `NewPipeVideoStreamExtractor`) with `desugar_jdk_libs_nio 2.1.5`, Rhino ProGuard rules, lazy duration/view/thumbnail/description backfill, and `Restricted` error handling.
+- Transparent local **`HackerTubeRecommendationEngine`** (likes boost topics/creators/related graph, watched items demote, dismissed items stay hidden) with live signal counts and **Reset personalization** in Settings.
+- Upgraded **Home** (`For You`, `Recent`, `Longs`, real topic chips, import progress, Like/Not interested, honest Longs empty state), **Discover** (full-catalogue search incl. HN mentions, Areas & Topics browser, backend/stats card with `Import full dataset`), **Library** (`Liked` tab), and **Detail/NewPlayerHostScreen** (`Why Hacker News likes it`, collapsible `HN mentions`, `Related videos`).
+- Unit/Robolectric tests: `HackerTubeApiClientTest`, `HackerTubeRecommendationEngineTest`, and `HackerTubeZipImporterTest`.
+- Built-in **Hacker's Tube** source (`builtin_hackertube`) initialized automatically on first launch with conditional HTTP caching (`ETag` / `Last-Modified` / `304 Not Modified`), 6-hour staleness check, deduplication, malformed-line resilience, real category preservation, and optional build-time `-Pcurio.hackertube.datasetUrl` override.
+- Room schema **v4** migration (`MIGRATION_3_4`) adding `isBuiltIn`, `isEnabled`, `etag`, `lastModified`, and `lastSyncError` to `feed_sources`.
+- `VideoStreamExtractor` seam (`UnlinkedNewPipeExtractor` fallback) and `StreamResolution.Restricted` separating discovery from on-demand playback extraction pending `TeamNewPipe/NewPipeExtractor` SPDX verification.
+- Redesigned **Home** empty/loading/offline-cached error retry states and dynamic topic chips derived from actual dataset metadata, plus a dedicated **Built-in Source** card on **Discover**.
+- Unit/Robolectric tests (`HackerTubeIntegrationTest`, `StreamResolutionTest`, and `AdaptiveDownloadRoutingTest`) verifying dataset parsing, malformed/duplicate handling, first-launch initialization, conditional 304 caching, offline cache fallback, and stream-resolution routing.
 - On-demand stream resolution contract (`StreamResolution`) with Room schema **v2** migration (`MIGRATION_1_2`) storing ephemeral cache metadata (`resolverKey`, `streamResolvedAtEpochMs`, `streamExpiresAtEpochMs`).
 - Adaptive HLS/DASH offline downloads via **Media3 `DownloadService`** (`CurioMediaDownloadService`, `AdaptiveDownloadBridge`, `AdaptiveDownloadScheduler`, `SimpleCache`, `StandaloneDatabaseProvider`, `media3-database`, `foregroundServiceType="dataSync"`, and runtime `POST_NOTIFICATIONS` on Android 13+), keeping permitted progressive HTTP downloads on WorkManager.
 - Room schema **v3** migration (`MIGRATION_2_3`) adding `downloadKind` (`progressive_http` / `adaptive_media3`) and `progressPercent` for accurate HLS/DASH progress bars.
 - Migrated dependency injection to **Dagger Hilt `2.61`** (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `DownloadWorkerEntryPoint`, and `MediaDownloadServiceEntryPoint`) in preparation for TeamNewPipe NewPlayer.
 - Opt-in reproducible composite-build hook (`-Pcurio.newplayer.dir`) in `settings.gradle.kts` for linking a pinned Codeberg `TeamNewPipe/NewPlayer` checkout.
 - `NewPlayerHostScreen` displaying stream resolution status, metadata, Watch Later/Completed/Download actions, and safe external handoff.
-- Unit tests (`StreamResolutionTest` and `AdaptiveDownloadRoutingTest`) verifying expiry safety buffer, adaptive detection, download routing, MIME resolution, Media3 state mapping, and progress calculations.
 - Open-source repository standards: `DEPENDENCIES.md`, expanded `SOURCES_AND_ATTRIBUTION.md` Attribution Register, `THIRD_PARTY_NOTICES.md`, `LICENSE_AUDIT.md`, `CITATION.cff`, and `.github/` issue/PR templates.
 
 ### Removed
