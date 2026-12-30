@@ -105,4 +105,38 @@ class HackerTubeRecommendationEngineTest {
         assertEquals(1, summary.dismissedCount)
         assertEquals("Systems", summary.topTopics.first())
     }
+
+    @Test
+    fun matchesTopic_matchesAreaNameSlugCategoryAndTag() {
+        val mlItem = sampleItem(
+            id = "VMj-3S1tku0",
+            category = "Machine learning & deep learning",
+            topicsCsv = "Machine learning & deep learning|micrograd|autograd",
+        ).copy(areaName = "AI, Machine Learning & Data")
+
+        assertTrue(HackerTubeRecommendationEngine.matchesTopic(mlItem, "AI, Machine Learning & Data"))
+        assertTrue(HackerTubeRecommendationEngine.matchesTopic(mlItem, "ai-machine-learning-data"))
+        assertTrue(HackerTubeRecommendationEngine.matchesTopic(mlItem, "machine-learning-deep-learning"))
+        assertTrue(HackerTubeRecommendationEngine.matchesTopic(mlItem, "micrograd"))
+        assertFalse(HackerTubeRecommendationEngine.matchesTopic(mlItem, "Cooking"))
+    }
+
+    @Test
+    fun applyFiltersAndSort_filtersDurationGemsAndSortsByViews() {
+        val shortGem = sampleItem("s", durationMs = 2 * 60_000L).copy(viewCount = 12_000L)
+        val mediumPopular = sampleItem("m", durationMs = 15 * 60_000L).copy(viewCount = 500_000L)
+        val xlongGem = sampleItem("x", durationMs = 70 * 60_000L).copy(viewCount = 45_000L)
+
+        val gems = HackerTubeRecommendationEngine.applyFiltersAndSort(
+            listOf(shortGem, mediumPopular, xlongGem),
+            com.example.model.HackerTubeFilterState(gemsOnly = true, sort = "views"),
+        )
+        assertEquals(listOf("x", "s"), gems.map { it.id })
+
+        val longs = HackerTubeRecommendationEngine.applyFiltersAndSort(
+            listOf(shortGem, mediumPopular, xlongGem),
+            com.example.model.HackerTubeFilterState(duration = "xlong"),
+        )
+        assertEquals(listOf("x"), longs.map { it.id })
+    }
 }

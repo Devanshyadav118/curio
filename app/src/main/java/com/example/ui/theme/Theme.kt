@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val CurioLightColorScheme = lightColorScheme(
+internal val CurioLightColorScheme = lightColorScheme(
     primary = CurioRed,
     onPrimary = Color.White,
     primaryContainer = CurioRedContainer,
@@ -37,7 +37,7 @@ private val CurioLightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF601410),
 )
 
-private val CurioDarkColorScheme = darkColorScheme(
+internal val CurioDarkColorScheme = darkColorScheme(
     primary = CurioRedDark,
     onPrimary = Color(0xFF1A0000),
     primaryContainer = CurioRedContainerDark,

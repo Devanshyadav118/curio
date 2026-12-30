@@ -1,6 +1,11 @@
 package com.example.data.remote
 
+import com.example.model.ExtractedChapter
+import com.example.model.ExtractedStream
+import com.example.model.ExtractedSubtitle
 import com.example.model.ExtractedVideoMetadata
+import com.example.model.ResolvedStreamBundle
+import com.example.model.StreamBundle
 import com.example.model.StreamResolution
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,10 +26,10 @@ import java.io.IOException
  * On-demand YouTube stream resolver backed by TeamNewPipe NewPipeExtractor (GPL-3.0-or-later).
  *
  * - Resolves streams ONLY when a user selects a video (never during catalogue import/sync).
- * - Prefers progressive muxed MP4 streams for direct playback & permitted progressive download,
- *   then falls back to HLS/DASH manifests when muxed streams are unavailable.
- * - Maps private, deleted, geo-restricted, age-restricted, and paid videos honestly to
- *   [StreamResolution.Restricted] without attempting any circumvention.
+ * - Preserves DASH MPD, HLS, separate adaptive video-only/audio-only pairs, muxed MP4 fallback,
+ *   subtitle tracks, and chapter segments for NewPlayer's MediaRepository.
+ * - Maps private, deleted, geo-restricted, age-restricted, and paid videos honestly without
+ *   attempting any circumvention.
  */
 class NewPipeVideoStreamExtractor(
     private val okHttpClient: OkHttpClient,
@@ -48,10 +53,10 @@ class NewPipeVideoStreamExtractor(
     override fun supports(canonicalUrl: String): Boolean =
         RssFeedSource.extractYouTubeVideoId(canonicalUrl) != null
 
-    override suspend fun extractStream(canonicalUrl: String): StreamResolution =
+    override suspend fun extractStreamBundle(canonicalUrl: String): ResolvedStreamBundle =
         withContext(Dispatchers.IO) {
             if (!supports(canonicalUrl)) {
-                return@withContext StreamResolution.ExternalOnly(
+                return@withContext ResolvedStreamBundle.ExternalOnly(
                     canonicalUrl = canonicalUrl,
                     reason = "This URL is not supported by the built-in stream extractor.",
                 )
@@ -60,12 +65,12 @@ class NewPipeVideoStreamExtractor(
                 ensureInitialized()
                 val info = StreamInfo.getInfo(ServiceList.YouTube, canonicalUrl)
 
-                // Enrich Room lazily with real metadata omitted from hackertube-data.zip
                 val durationMs = info.duration.takeIf { it > 0L }?.times(1000L)
                 val viewCount = info.viewCount.takeIf { it >= 0L }
                 val thumbUrl = info.thumbnails.maxByOrNull { it.height }?.url
                 val desc = info.description?.content?.takeIf { it.isNotBlank() }
                 val uploader = info.uploaderName?.takeIf { it.isNotBlank() }
+                val title = info.name?.takeIf { it.isNotBlank() }
                 if (onMetadataExtracted != null && (durationMs != null || viewCount != null || thumbUrl != null)) {
                     try {
                         onMetadataExtracted.invoke(
@@ -83,9 +88,11 @@ class NewPipeVideoStreamExtractor(
                     }
                 }
 
-                // 1. Prefer best muxed progressive video+audio stream (<= 1080p for mobile reliability)
+                val dashUrl = info.dashMpdUrl?.takeIf { it.isNotBlank() }
+                val hlsUrl = info.hlsUrl?.takeIf { it.isNotBlank() }
+
                 val bestMuxed = info.videoStreams
-                    .filter { !it.isVideoOnly && it.content.isNotBlank() }
+                    .filter { !it.isVideoOnly() && it.content.isNotBlank() }
                     .sortedWith(
                         compareByDescending<org.schabi.newpipe.extractor.stream.VideoStream> {
                             it.height <= 1080
@@ -93,64 +100,178 @@ class NewPipeVideoStreamExtractor(
                             .thenByDescending { it.format?.mimeType?.contains("mp4") == true },
                     )
                     .firstOrNull()
+                    ?.let {
+                        ExtractedStream(
+                            url = it.content,
+                            mimeType = it.format?.mimeType ?: "video/mp4",
+                            height = it.height.takeIf { h -> h > 0 },
+                            bitrate = it.bitrate.takeIf { b -> b > 0 },
+                            isVideoOnly = false,
+                        )
+                    }
 
-                if (bestMuxed != null) {
-                    val url = bestMuxed.content
-                    return@withContext StreamResolution.Playable(
-                        streamUrl = url,
-                        mimeType = bestMuxed.format?.mimeType ?: "video/mp4",
-                        expiresAtEpochMs = extractExpiryEpochMs(url),
+                val bestVideoOnly = info.videoOnlyStreams
+                    .filter { it.content.isNotBlank() }
+                    .sortedWith(
+                        compareByDescending<org.schabi.newpipe.extractor.stream.VideoStream> {
+                            it.height <= 1080
+                        }.thenByDescending { it.height }
+                            .thenByDescending { it.format?.mimeType?.contains("mp4") == true }
+                            .thenByDescending { it.bitrate },
+                    )
+                    .firstOrNull()
+                    ?.let {
+                        ExtractedStream(
+                            url = it.content,
+                            mimeType = it.format?.mimeType ?: "video/mp4",
+                            height = it.height.takeIf { h -> h > 0 },
+                            bitrate = it.bitrate.takeIf { b -> b > 0 },
+                            isVideoOnly = true,
+                        )
+                    }
+
+                val bestAudioOnly = info.audioStreams
+                    .filter { it.content.isNotBlank() }
+                    .sortedWith(
+                        compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
+                            it.format?.mimeType?.contains("mp4") == true ||
+                                it.format?.mimeType?.contains("m4a") == true
+                        }.thenByDescending { it.averageBitrate.takeIf { b -> b > 0 } ?: it.bitrate },
+                    )
+                    .firstOrNull()
+                    ?.let {
+                        ExtractedStream(
+                            url = it.content,
+                            mimeType = it.format?.mimeType ?: "audio/mp4",
+                            bitrate = (it.averageBitrate.takeIf { b -> b > 0 } ?: it.bitrate).takeIf { b -> b > 0 },
+                            isVideoOnly = false,
+                        )
+                    }
+
+                val subtitles = info.subtitles
+                    .filter { it.content.isNotBlank() }
+                    .map { sub ->
+                        val mime = mapSubtitleMimeType(sub.extension, sub.format?.mimeType)
+                        val label = buildString {
+                            append(sub.displayLanguageName ?: sub.name ?: sub.languageTag ?: "Subtitles")
+                            if (sub.isAutoGenerated) append(" (auto)")
+                        }
+                        ExtractedSubtitle(
+                            url = sub.content,
+                            mimeType = mime,
+                            language = sub.languageTag?.takeIf { it.isNotBlank() },
+                            label = label,
+                        )
+                    }
+
+                val chapters = info.streamSegments
+                    .sortedBy { it.startTimeSeconds }
+                    .map { seg ->
+                        ExtractedChapter(
+                            startMs = seg.startTimeSeconds.toLong().coerceAtLeast(0L) * 1000L,
+                            title = seg.title?.takeIf { it.isNotBlank() },
+                            thumbnailUrl = seg.previewUrl?.takeIf { it.isNotBlank() },
+                        )
+                    }
+
+                val earliestExpiry = listOfNotNull(
+                    dashUrl?.let(::extractExpiryEpochMs),
+                    hlsUrl?.let(::extractExpiryEpochMs),
+                    bestMuxed?.url?.let(::extractExpiryEpochMs),
+                    bestVideoOnly?.url?.let(::extractExpiryEpochMs),
+                    bestAudioOnly?.url?.let(::extractExpiryEpochMs),
+                ).minOrNull()
+
+                val bundle = StreamBundle(
+                    canonicalUrl = canonicalUrl,
+                    title = title,
+                    creator = uploader,
+                    thumbnailUrl = thumbUrl,
+                    durationMs = durationMs,
+                    dashMpdUrl = dashUrl,
+                    hlsUrl = hlsUrl,
+                    videoOnlyStream = bestVideoOnly,
+                    audioOnlyStream = bestAudioOnly,
+                    muxedStream = bestMuxed,
+                    subtitles = subtitles,
+                    chapters = chapters,
+                    expiresAtEpochMs = earliestExpiry,
+                )
+
+                if (!bundle.hasAnyPlayableSource) {
+                    return@withContext ResolvedStreamBundle.Unavailable(
+                        "No playable video stream was returned for this item.",
                     )
                 }
 
-                // 2. Fallback to HLS manifest
-                val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
-                if (hls != null) {
-                    return@withContext StreamResolution.Playable(
-                        streamUrl = hls,
-                        mimeType = "application/x-mpegURL",
-                        expiresAtEpochMs = extractExpiryEpochMs(hls),
-                    )
-                }
-
-                // 3. Fallback to DASH manifest
-                val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }
-                if (dash != null) {
-                    return@withContext StreamResolution.Playable(
-                        streamUrl = dash,
-                        mimeType = "application/dash+xml",
-                        expiresAtEpochMs = extractExpiryEpochMs(dash),
-                    )
-                }
-
-                StreamResolution.Unavailable("No playable video stream was returned for this item.")
-            } catch (e: AgeRestrictedContentException) {
-                StreamResolution.Restricted(canonicalUrl, "This video is age-restricted on YouTube.")
-            } catch (e: GeographicRestrictionException) {
-                StreamResolution.Restricted(canonicalUrl, "This video is geographically restricted.")
-            } catch (e: PrivateContentException) {
-                StreamResolution.Restricted(canonicalUrl, "This video is private or requires sign-in.")
-            } catch (e: PaidContentException) {
-                StreamResolution.Restricted(canonicalUrl, "This video requires paid access on YouTube.")
+                ResolvedStreamBundle.Success(bundle)
+            } catch (_: AgeRestrictedContentException) {
+                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is age-restricted on YouTube.")
+            } catch (_: GeographicRestrictionException) {
+                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is geographically restricted.")
+            } catch (_: PrivateContentException) {
+                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is private or requires sign-in.")
+            } catch (_: PaidContentException) {
+                ResolvedStreamBundle.Restricted(canonicalUrl, "This video requires paid access on YouTube.")
             } catch (e: ContentNotAvailableException) {
-                StreamResolution.Restricted(
+                ResolvedStreamBundle.Restricted(
                     canonicalUrl,
                     e.message?.takeIf { it.isNotBlank() } ?: "This video is unavailable or deleted.",
                 )
             } catch (_: ReCaptchaException) {
-                StreamResolution.Unavailable("YouTube temporarily requested verification. Try again later or open externally.")
+                ResolvedStreamBundle.Unavailable("YouTube temporarily requested verification. Try again later or open externally.")
             } catch (e: IOException) {
-                StreamResolution.Unavailable(e.localizedMessage ?: "Network error while resolving video stream.")
+                ResolvedStreamBundle.Unavailable(e.localizedMessage ?: "Network error while resolving video stream.")
             } catch (e: Exception) {
-                StreamResolution.Unavailable(e.localizedMessage ?: "Could not extract a playable stream.")
+                ResolvedStreamBundle.Unavailable(e.localizedMessage ?: "Could not extract a playable stream.")
             }
         }
+
+    override suspend fun extractStream(canonicalUrl: String): StreamResolution {
+        return when (val result = extractStreamBundle(canonicalUrl)) {
+            is ResolvedStreamBundle.Success -> {
+                val b = result.bundle
+                // Keep progressive muxed preference for legacy single-URL callers (e.g. progressive downloads)
+                val chosenUrl = b.muxedStream?.url
+                    ?: b.hlsUrl
+                    ?: b.dashMpdUrl
+                    ?: b.videoOnlyStream?.url
+                    ?: return StreamResolution.Unavailable("No playable video stream was returned for this item.")
+                val chosenMime = when {
+                    b.muxedStream != null -> b.muxedStream.mimeType
+                    b.hlsUrl != null -> "application/x-mpegURL"
+                    b.dashMpdUrl != null -> "application/dash+xml"
+                    else -> b.videoOnlyStream?.mimeType
+                }
+                StreamResolution.Playable(
+                    streamUrl = chosenUrl,
+                    mimeType = chosenMime,
+                    expiresAtEpochMs = extractExpiryEpochMs(chosenUrl) ?: b.expiresAtEpochMs,
+                )
+            }
+            is ResolvedStreamBundle.ExternalOnly -> StreamResolution.ExternalOnly(result.canonicalUrl, result.reason)
+            is ResolvedStreamBundle.Restricted -> StreamResolution.Restricted(result.canonicalUrl, result.reason)
+            is ResolvedStreamBundle.Unavailable -> StreamResolution.Unavailable(result.reason)
+        }
+    }
 
     companion object {
         internal fun extractExpiryEpochMs(url: String): Long? {
             val expireParam = url.toHttpUrlOrNull()?.queryParameter("expire") ?: return null
             val seconds = expireParam.toLongOrNull() ?: return null
             return if (seconds > 0L) seconds * 1000L else null
+        }
+
+        internal fun mapSubtitleMimeType(extension: String?, rawMime: String?): String {
+            val ext = extension?.lowercase().orEmpty()
+            val mime = rawMime?.lowercase().orEmpty()
+            return when {
+                mime.contains("ttml") || ext == "ttml" -> "application/ttml+xml"
+                mime.contains("vtt") || ext == "vtt" -> "text/vtt"
+                mime.contains("subrip") || ext == "srt" -> "application/x-subrip"
+                !rawMime.isNullOrBlank() -> rawMime
+                else -> "application/ttml+xml"
+            }
         }
     }
 }

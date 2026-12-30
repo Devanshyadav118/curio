@@ -7,7 +7,7 @@ Curio is an independent, local-first, open-source Android application for intent
 - **Official Repository:** [https://github.com/Devanshyadav118/curio](https://github.com/Devanshyadav118/curio)
 - **Suggested GitHub Topics:** `android`, `kotlin`, `jetpack-compose`, `material3`, `hilt`, `room`, `media3`, `rss`, `intentional-tech`, `digital-wellbeing`, `open-source`, `local-first`
 
-> **Status:** Early active development. Screenshots and release APKs will be added once the TeamNewPipe NewPlayer composite-build integration and visual audit are complete.
+> **Status:** Active development. Curio now vendors **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** as the `:new-player` module for in-app playback. See **Device Testing & Known Alpha Caveats** below for features that still require on-device verification.
 
 ---
 
@@ -31,10 +31,19 @@ Curio is an independent, local-first, open-source Android application for intent
 
 ### Playback Architecture
 
-- **Stream Extraction:** Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** integration (via JitPack + OkHttp `Downloader`) resolving playable YouTube streams and lazy metadata (real duration/long-form status, view count, description) on demand, with honest handling of `Restricted`, `Unavailable`, and `ExternalOnly` responses.
-- **Sole Target Player:** Full **TeamNewPipe NewPlayer** (`https://codeberg.org/TeamNewPipe/NewPlayer`) via reproducible composite build and **Dagger Hilt `2.61`** (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`).
-- **No Parallel Media3 Player UI:** `NewPlayerHostScreen` displays stream resolution status, `Why Hacker News likes it`, collapsible `Hacker News mentions`, `Related videos`, Like/Not interested/Watch Later/Completed/Download actions, and safe external playback handoff until a pinned NewPlayer Codeberg checkout is linked.
-- Media3 core/HLS/DASH/database modules remain solely for NewPlayer internals and offline `DownloadService` caching (reusable via `CacheDataSource.Factory`).
+- **Genuine Upstream Player:** Vendored **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** as `:new-player` (upstream `new-player/src/` untouched), providing embedded/fullscreen/audio/PiP Compose UI (`NewPlayerUI`), `NewPlayerService` background playback, media notifications, queue management, chapters, speed/quality selection, and gesture controls.
+- **Stream Extraction & Routing:** Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** extracts a full `StreamBundle` (DASH MPD, HLS, separate video+audio pairs, muxed MP4 fallback, subtitles, chapters, and expiry timestamps). `CurioStreamRouting` selects local offline file -> DASH -> HLS -> merged video+audio (`MergingMediaSourceFactory`, subtitles on child `0` only) -> muxed MP4 fallback, routed through Curio's `OkHttpClient` and Media3 `CacheDataSource.Factory`.
+- **Single-Instance Mini-Player & Fault Recovery:** `NewPlayerImpl` is a Hilt `@Singleton` owned outside navigation. Collapsing to the mini-player (`CurioMiniPlayerBar`) unmounts `NewPlayerUI` (preventing orientation/system-bar overrides while browsing) while playback continues uninterrupted. `CurioMediaRepository` manages an expiry-aware cache directly (not wrapped in upstream `CachingRepository`), and `CurioPlayerCoordinator.handleStreamFault` retries fresh extraction before falling back to muxed MP4.
+- **Zero Parallel Media3 `PlayerView` UI:** `:app` does not depend on `media3-ui`; Media3 core/HLS/DASH/database modules back NewPlayer internals and offline `DownloadService` caching only.
+
+### Device Testing & Known Alpha Caveats
+
+Automated JVM/Robolectric tests verify stream routing, `MergingMediaSourceFactory`, `CurioMediaRepository`, tap-same-item guarding, and fault recovery. The following require real Android device testing:
+
+- Live YouTube playback across DASH, HLS, merged adaptive pair, and muxed MP4 fallback
+- Video quality, playback speed, subtitle, and chapter switching on real streams
+- Mini ↔ Expanded `SurfaceView` reattach, orientation lock, volume/brightness gestures, background media notifications, and PiP enter/exit
+- Upstream `NewPlayer v0.3.2-alpha` caveats tracked in `new-player/issues.txt` and `TODO`s (stream-failure wedging edge cases, tapping active queue item restart, fast-seek animation polish, system-bar overlay glitches, MKV thumbnail edge case, `PipParams.kt` aspect-ratio testing, and `supportsPip == false` handling)
 
 ## Building from Source
 
@@ -57,13 +66,9 @@ Curio includes `.github/workflows/release-apk.yml`. Push a version tag (`v*`) or
 - Without release secrets configured, the workflow publishes an installable debug-signed APK (`curio-<tag>-debug.apk`).
 - With `RELEASE_KEYSTORE_BASE64` (alias `upload`), `STORE_PASSWORD`, and `KEY_PASSWORD` repository secrets configured, it publishes a signed release APK (`curio-<tag>-release.apk`).
 
-### Attaching TeamNewPipe NewPlayer (Composite Build Hook)
+### Vendored `:new-player` Module
 
-After verifying a pinned Codeberg commit/tag of `TeamNewPipe/NewPlayer` and its exact SPDX licence headers:
-
-```bash
-./gradlew :app:assembleDebug -Pcurio.newplayer.dir=/path/to/pinned/NewPlayer
-```
+`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`) is vendored directly under `new-player/` and included via `settings.gradle.kts` (`include(":new-player")`), so standard Gradle commands build the full player out of the box with no extra flags.
 
 ### HackerTube Endpoint Defaults & Overrides
 
@@ -88,7 +93,7 @@ For the full attribution register, see [`SOURCES_AND_ATTRIBUTION.md`](SOURCES_AN
 
 ## Licensing
 
-Curio actively links `TeamNewPipe/NewPipeExtractor` (`GPL-3.0-or-later`). The root `LICENSE` file remains **pending maintainer finalisation** until the exact SPDX licence identifier (`GPL-3.0-or-later` vs `GPL-3.0-only`) is verified across all files of the pinned `TeamNewPipe/NewPlayer` Codeberg commit. Note that HackerTube's published dataset export is licensed separately under **ODC-By 1.0**, and all YouTube-hosted video rights remain with their respective creators. See [`LICENSE_AUDIT.md`](LICENSE_AUDIT.md) for the complete audit and redistribution checklist.
+Curio vendors `TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`) and links `TeamNewPipe/NewPipeExtractor v0.27.2`, both licensed under **`GPL-3.0-or-later`**. The root `LICENSE` file will be added by the project maintainer prior to public distribution. Note that HackerTube's published dataset export is licensed separately under **ODC-By 1.0**, and all YouTube-hosted video rights remain with their respective creators. See [`LICENSE_AUDIT.md`](LICENSE_AUDIT.md) for the complete audit and redistribution checklist.
 
 ## Contributing
 

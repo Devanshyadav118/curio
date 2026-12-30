@@ -1,4 +1,13 @@
 pluginManagement {
+  buildscript {
+    repositories {
+      google()
+      mavenCentral()
+    }
+    dependencies {
+      classpath("com.android.tools:r8:9.6.3")
+    }
+  }
   repositories {
     google {
       content {
@@ -28,19 +37,7 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Curio"
+rootProject.name = "Kestrel"
 
 include(":app")
-
-// Reproducible composite-build hook for TeamNewPipe NewPlayer (Codeberg checkout).
-// Pass -Pcurio.newplayer.dir=/path/to/pinned/NewPlayer (or configure in gradle.properties)
-// once the exact Codeberg commit/tag SPDX audit is complete.
-val newPlayerDir = providers.gradleProperty("curio.newplayer.dir").orNull?.let(::file)
-if (newPlayerDir != null && newPlayerDir.isDirectory) {
-  includeBuild(newPlayerDir) {
-    dependencySubstitution {
-      substitute(module("com.github.TeamNewPipe:NewPlayer")).using(project(":new-player"))
-    }
-  }
-}
-
+include(":new-player")

@@ -17,7 +17,11 @@ import com.example.model.CurioPreferences
 import com.example.model.DatasetImportState
 import com.example.model.DownloadTask
 import com.example.model.FeedSource
+import com.example.model.HackerTubeFilterState
 import com.example.model.HackerTubeMention
+import com.example.model.HackerTubePlaylistDetail
+import com.example.model.HackerTubePlaylistSummary
+import com.example.model.HackerTubeStats
 import com.example.model.HackerTubeTopic
 import com.example.model.Playlist
 import com.example.model.RecommendationSignalsSummary
@@ -53,17 +57,28 @@ data class CurioMainUiState(
     val topics: List<HackerTubeTopic> = emptyList(),
     val importState: DatasetImportState? = null,
     val recommendationSignals: RecommendationSignalsSummary = RecommendationSignalsSummary(),
+    val siteStats: HackerTubeStats? = null,
+    val curatedPlaylists: List<HackerTubePlaylistSummary> = emptyList(),
+    val selectedPlaylistDetail: HackerTubePlaylistDetail? = null,
+    val isLoadingPlaylistDetail: Boolean = false,
+    val playlistDetailError: String? = null,
     val availableStorageBytes: Long? = null,
     val selectedCategory: String = CurioCategories.FOR_YOU,
     val homeSearchQuery: String = "",
-    val homePageLimit: Int = 20,
+    val homeFilters: HackerTubeFilterState = HackerTubeFilterState(),
+    val homeLiveFilteredItems: List<ContentItem>? = null,
+    val isLoadingHomeFilter: Boolean = false,
+    val homePageLimit: Int = 24,
     val discoverSourceFilter: ContentSourceType? = null,
     val discoverSearchQuery: String = "",
+    val discoverFilters: HackerTubeFilterState = HackerTubeFilterState(),
     val discoverSearchResults: List<ContentItem> = emptyList(),
+    val discoverSearchWeak: Boolean = false,
     val isSearchingCatalog: Boolean = false,
     val selectedDiscoverArea: String? = null,
     val selectedDiscoverTopic: HackerTubeTopic? = null,
     val selectedTopicItems: List<ContentItem> = emptyList(),
+    val isLoadingTopicItems: Boolean = false,
     val probeUrlInput: String = "",
     val probeState: ResourceState<MediaProbeResult> = ResourceState.Idle,
     val isSyncingFeedId: String? = null,
@@ -85,7 +100,11 @@ data class CurioMainUiState(
         get() = topics.map { it.areaName }.filter { it.isNotBlank() }.distinct().sorted()
     val availableCategories: List<String>
         get() {
-            val fromTaxonomy = topics.take(18).map { it.name }
+            // Surface real high-count HackerTube categories first (not area names mixed in silently)
+            val fromTaxonomy = topics
+                .sortedWith(compareByDescending<HackerTubeTopic> { it.videoCount }.thenBy { it.name })
+                .take(18)
+                .map { it.name }
             val fromItems = allItems
                 .asSequence()
                 .flatMap { it.topicList.ifEmpty { listOf(it.category) }.asSequence() }
@@ -120,14 +139,25 @@ data class CurioMainUiState(
 private data class TransientControls(
     val selectedCategory: String = CurioCategories.FOR_YOU,
     val homeSearchQuery: String = "",
-    val homePageLimit: Int = 20,
+    val homeFilters: HackerTubeFilterState = HackerTubeFilterState(),
+    val homeLiveFilteredItems: List<ContentItem>? = null,
+    val isLoadingHomeFilter: Boolean = false,
+    val homePageLimit: Int = 24,
     val discoverSourceFilter: ContentSourceType? = null,
     val discoverSearchQuery: String = "",
+    val discoverFilters: HackerTubeFilterState = HackerTubeFilterState(),
     val discoverSearchResults: List<ContentItem> = emptyList(),
+    val discoverSearchWeak: Boolean = false,
     val isSearchingCatalog: Boolean = false,
     val selectedDiscoverArea: String? = null,
     val selectedDiscoverTopic: HackerTubeTopic? = null,
     val selectedTopicItems: List<ContentItem> = emptyList(),
+    val isLoadingTopicItems: Boolean = false,
+    val siteStats: HackerTubeStats? = null,
+    val curatedPlaylists: List<HackerTubePlaylistSummary> = emptyList(),
+    val selectedPlaylistDetail: HackerTubePlaylistDetail? = null,
+    val isLoadingPlaylistDetail: Boolean = false,
+    val playlistDetailError: String? = null,
     val probeUrlInput: String = "",
     val probeState: ResourceState<MediaProbeResult> = ResourceState.Idle,
     val isSyncingFeedId: String? = null,
@@ -169,9 +199,13 @@ class CurioMainViewModel @Inject constructor(
     )
     private var sessionTickerJob: Job? = null
     private var searchJob: Job? = null
+    private var homeSearchJob: Job? = null
+    private var homeFilterJob: Job? = null
+    private var autoImportAttempted = false
 
     init {
         syncBuiltInHackerTube(forceRefresh = false)
+        loadHackerTubeExtras()
     }
 
     private val coreDataFlow = combine(
@@ -204,20 +238,26 @@ class CurioMainViewModel @Inject constructor(
             bundle.items
         }
         val query = ctrl.homeSearchQuery.trim().lowercase()
-        val baseRanked = when (ctrl.selectedCategory) {
-            CurioCategories.RECENT -> HackerTubeRecommendationEngine.rankRecentlyRecommended(filteredShortForm)
-            CurioCategories.LONGS -> HackerTubeRecommendationEngine.filterLongs(filteredShortForm)
-            CurioCategories.FOR_YOU -> HackerTubeRecommendationEngine.rankForYou(
-                items = filteredShortForm,
-                relatedAdjacency = catalog.relatedAdj,
-            )
-            else -> HackerTubeRecommendationEngine.rankForYou(
-                items = filteredShortForm,
-                relatedAdjacency = catalog.relatedAdj,
-                topicFilter = ctrl.selectedCategory,
-            )
+        val liveOverride = ctrl.homeLiveFilteredItems
+        val baseRanked = if (liveOverride != null && (ctrl.homeFilters.hasActiveFilters || query.isNotEmpty())) {
+            liveOverride.filter { !it.isDismissed }
+        } else {
+            val ranked = when (ctrl.selectedCategory) {
+                CurioCategories.RECENT -> HackerTubeRecommendationEngine.rankRecentlyRecommended(filteredShortForm)
+                CurioCategories.LONGS -> HackerTubeRecommendationEngine.filterLongs(filteredShortForm)
+                CurioCategories.FOR_YOU -> HackerTubeRecommendationEngine.rankForYou(
+                    items = filteredShortForm,
+                    relatedAdjacency = catalog.relatedAdj,
+                )
+                else -> HackerTubeRecommendationEngine.rankForYou(
+                    items = filteredShortForm,
+                    relatedAdjacency = catalog.relatedAdj,
+                    topicFilter = ctrl.selectedCategory,
+                )
+            }
+            HackerTubeRecommendationEngine.applyFiltersAndSort(ranked, ctrl.homeFilters)
         }
-        val homeRanked = if (query.isEmpty()) {
+        val homeRanked = if (query.isEmpty() || liveOverride != null) {
             baseRanked
         } else {
             baseRanked.filter { item ->
@@ -225,6 +265,7 @@ class CurioMainViewModel @Inject constructor(
                     item.creator.lowercase().contains(query) ||
                     item.sourceName.lowercase().contains(query) ||
                     item.category.lowercase().contains(query) ||
+                    item.areaName?.lowercase()?.contains(query) == true ||
                     item.topicsCsv?.lowercase()?.contains(query) == true ||
                     item.description?.lowercase()?.contains(query) == true ||
                     item.whyHnLikesIt?.lowercase()?.contains(query) == true
@@ -242,17 +283,28 @@ class CurioMainViewModel @Inject constructor(
             topics = catalog.topics,
             importState = catalog.importState,
             recommendationSignals = HackerTubeRecommendationEngine.summarizeSignals(bundle.items),
+            siteStats = ctrl.siteStats,
+            curatedPlaylists = ctrl.curatedPlaylists,
+            selectedPlaylistDetail = ctrl.selectedPlaylistDetail,
+            isLoadingPlaylistDetail = ctrl.isLoadingPlaylistDetail,
+            playlistDetailError = ctrl.playlistDetailError,
             availableStorageBytes = ctrl.freeStorageBytes,
             selectedCategory = ctrl.selectedCategory,
             homeSearchQuery = ctrl.homeSearchQuery,
+            homeFilters = ctrl.homeFilters,
+            homeLiveFilteredItems = ctrl.homeLiveFilteredItems,
+            isLoadingHomeFilter = ctrl.isLoadingHomeFilter,
             homePageLimit = ctrl.homePageLimit,
             discoverSourceFilter = ctrl.discoverSourceFilter,
             discoverSearchQuery = ctrl.discoverSearchQuery,
+            discoverFilters = ctrl.discoverFilters,
             discoverSearchResults = ctrl.discoverSearchResults,
+            discoverSearchWeak = ctrl.discoverSearchWeak,
             isSearchingCatalog = ctrl.isSearchingCatalog,
             selectedDiscoverArea = ctrl.selectedDiscoverArea,
             selectedDiscoverTopic = ctrl.selectedDiscoverTopic,
             selectedTopicItems = ctrl.selectedTopicItems,
+            isLoadingTopicItems = ctrl.isLoadingTopicItems,
             probeUrlInput = ctrl.probeUrlInput,
             probeState = ctrl.probeState,
             isSyncingFeedId = ctrl.isSyncingFeedId,
@@ -272,6 +324,52 @@ class CurioMainViewModel @Inject constructor(
         initialValue = CurioMainUiState(isLoading = true),
     )
 
+    private fun loadHackerTubeExtras() {
+        viewModelScope.launch {
+            repository.fetchSiteStats().onSuccess { stats ->
+                controls.update { it.copy(siteStats = stats) }
+            }
+        }
+        viewModelScope.launch {
+            repository.fetchCuratedPlaylists().onSuccess { list ->
+                controls.update { it.copy(curatedPlaylists = list) }
+            }
+        }
+    }
+
+    fun openCuratedPlaylist(slug: String) {
+        viewModelScope.launch {
+            controls.update {
+                it.copy(
+                    selectedPlaylistDetail = null,
+                    isLoadingPlaylistDetail = true,
+                    playlistDetailError = null,
+                )
+            }
+            repository.fetchPlaylistDetail(slug).fold(
+                onSuccess = { detail ->
+                    controls.update {
+                        it.copy(selectedPlaylistDetail = detail, isLoadingPlaylistDetail = false)
+                    }
+                },
+                onFailure = { err ->
+                    controls.update {
+                        it.copy(
+                            isLoadingPlaylistDetail = false,
+                            playlistDetailError = err.localizedMessage ?: "Failed to load playlist.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun closeCuratedPlaylist() {
+        controls.update {
+            it.copy(selectedPlaylistDetail = null, isLoadingPlaylistDetail = false, playlistDetailError = null)
+        }
+    }
+
     fun observeMentionsForVideo(videoId: String): Flow<List<HackerTubeMention>> =
         repository.observeMentionsForVideo(videoId)
 
@@ -287,15 +385,159 @@ class CurioMainViewModel @Inject constructor(
     }
 
     fun selectCategory(category: String) {
-        controls.update { it.copy(selectedCategory = category, homePageLimit = 20) }
+        controls.update {
+            it.copy(
+                selectedCategory = category,
+                homePageLimit = 24,
+                homeLiveFilteredItems = null,
+            )
+        }
+        if (category != CurioCategories.FOR_YOU &&
+            category != CurioCategories.RECENT &&
+            category != CurioCategories.LONGS
+        ) {
+            fetchLiveForHomeCategory(category, controls.value.homeFilters)
+        } else if (controls.value.homeFilters.hasActiveFilters) {
+            fetchLiveForHomeCategory(category, controls.value.homeFilters)
+        }
+    }
+
+    /**
+     * Handles taps on topic/category/area/tag chips inside video details, matching `hackertube.org`:
+     * known categories/areas filter directly; freeform tags run search (local + live `/api/search`).
+     */
+    fun filterByChipLabel(label: String) {
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return
+        val topics = uiState.value.topics
+        val matchedTopic = topics.firstOrNull {
+            it.name.equals(trimmed, ignoreCase = true) || it.id.equals(trimmed, ignoreCase = true)
+        }
+        val matchedArea = topics.firstOrNull {
+            it.areaName.equals(trimmed, ignoreCase = true) || it.areaId.equals(trimmed, ignoreCase = true)
+        }
+        when {
+            matchedTopic != null -> {
+                controls.update {
+                    it.copy(
+                        homeSearchQuery = "",
+                        selectedCategory = matchedTopic.name,
+                        homeLiveFilteredItems = null,
+                        homePageLimit = 24,
+                    )
+                }
+                fetchLiveForHomeCategory(matchedTopic.name, controls.value.homeFilters)
+            }
+            matchedArea != null -> {
+                controls.update {
+                    it.copy(
+                        homeSearchQuery = "",
+                        selectedCategory = matchedArea.areaName,
+                        homeLiveFilteredItems = null,
+                        homePageLimit = 24,
+                    )
+                }
+                fetchLiveForHomeCategory(matchedArea.areaName, controls.value.homeFilters)
+            }
+            else -> {
+                controls.update {
+                    it.copy(
+                        selectedCategory = CurioCategories.FOR_YOU,
+                        homeSearchQuery = trimmed,
+                        homeLiveFilteredItems = null,
+                        homePageLimit = 24,
+                    )
+                }
+                onHomeSearchChange(trimmed)
+            }
+        }
+    }
+
+    fun updateHomeFilters(filters: HackerTubeFilterState) {
+        controls.update { it.copy(homeFilters = filters, homePageLimit = 24, homeLiveFilteredItems = null) }
+        val query = controls.value.homeSearchQuery.trim()
+        when {
+            query.length >= 2 -> runHomeLiveSearch(query, filters)
+            filters.hasActiveFilters -> fetchLiveForHomeCategory(controls.value.selectedCategory, filters)
+            else -> homeFilterJob?.cancel()
+        }
+    }
+
+    private fun fetchLiveForHomeCategory(category: String, filters: HackerTubeFilterState) {
+        homeFilterJob?.cancel()
+        homeFilterJob = viewModelScope.launch {
+            val topics = uiState.value.topics
+            val matchedTopic = topics.firstOrNull {
+                it.name.equals(category, ignoreCase = true) || it.id.equals(category, ignoreCase = true)
+            }
+            val matchedArea = topics.firstOrNull {
+                it.areaName.equals(category, ignoreCase = true) || it.areaId.equals(category, ignoreCase = true)
+            }
+            val effectiveFilters = when (category) {
+                CurioCategories.RECENT -> if (filters.sort.isBlank()) filters.copy(sort = "recent") else filters
+                CurioCategories.LONGS -> if (filters.duration.isBlank()) filters.copy(duration = "xlong") else filters
+                else -> filters
+            }
+            val needsLiveFetch = filters.hasActiveFilters ||
+                (matchedTopic != null || matchedArea != null) && uiState.value.allItems.size < 1000
+            if (!needsLiveFetch) return@launch
+
+            controls.update { it.copy(isLoadingHomeFilter = true) }
+            repository.fetchLiveList(
+                catId = matchedTopic?.id,
+                areaId = if (matchedTopic == null) matchedArea?.areaId else null,
+                filters = effectiveFilters,
+                limit = 48,
+                offset = 0,
+            ).onSuccess { items ->
+                if (filters.hasActiveFilters) {
+                    controls.update { it.copy(homeLiveFilteredItems = items, isLoadingHomeFilter = false) }
+                } else {
+                    controls.update { it.copy(isLoadingHomeFilter = false) }
+                }
+            }.onFailure {
+                controls.update { it.copy(isLoadingHomeFilter = false) }
+            }
+        }
     }
 
     fun onHomeSearchChange(query: String) {
-        controls.update { it.copy(homeSearchQuery = query, homePageLimit = 20) }
+        controls.update {
+            it.copy(
+                homeSearchQuery = query,
+                homePageLimit = 24,
+                homeLiveFilteredItems = null,
+            )
+        }
+        homeSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            controls.update { it.copy(isLoadingHomeFilter = false) }
+            return
+        }
+        homeSearchJob = viewModelScope.launch {
+            delay(250L)
+            runHomeLiveSearch(trimmed, controls.value.homeFilters)
+        }
+    }
+
+    private fun runHomeLiveSearch(query: String, filters: HackerTubeFilterState) {
+        viewModelScope.launch {
+            controls.update { it.copy(isLoadingHomeFilter = true) }
+            val (results, _) = repository.searchCatalog(query, filters)
+            if (controls.value.homeSearchQuery.trim().equals(query, ignoreCase = true)) {
+                controls.update {
+                    it.copy(
+                        homeLiveFilteredItems = if (results.isNotEmpty() || filters.hasActiveFilters) results else null,
+                        isLoadingHomeFilter = false,
+                    )
+                }
+            }
+        }
     }
 
     fun loadMoreHomeItems() {
-        controls.update { it.copy(homePageLimit = it.homePageLimit + 20) }
+        controls.update { it.copy(homePageLimit = it.homePageLimit + 24) }
     }
 
     fun selectDiscoverSource(sourceType: ContentSourceType?) {
@@ -303,24 +545,81 @@ class CurioMainViewModel @Inject constructor(
     }
 
     fun selectDiscoverArea(area: String?) {
-        controls.update { it.copy(selectedDiscoverArea = area, selectedDiscoverTopic = null, selectedTopicItems = emptyList()) }
+        controls.update {
+            it.copy(
+                selectedDiscoverArea = area,
+                selectedDiscoverTopic = null,
+                selectedTopicItems = emptyList(),
+                isLoadingTopicItems = area != null,
+            )
+        }
+        if (area != null) {
+            viewModelScope.launch {
+                val local = repository.getVideosForArea(area)
+                val areaId = uiState.value.topics.firstOrNull { it.areaName == area }?.areaId
+                val resolved = if (local.size >= 15 || areaId == null) {
+                    local
+                } else {
+                    repository.fetchLiveList(
+                        areaId = areaId,
+                        filters = controls.value.discoverFilters,
+                        limit = 40,
+                    ).getOrNull().orEmpty().ifEmpty { local }
+                }
+                if (controls.value.selectedDiscoverArea == area && controls.value.selectedDiscoverTopic == null) {
+                    controls.update {
+                        it.copy(selectedTopicItems = resolved, isLoadingTopicItems = false)
+                    }
+                }
+            }
+        }
     }
 
     fun selectDiscoverTopic(topic: HackerTubeTopic?) {
         if (topic == null) {
-            controls.update { it.copy(selectedDiscoverTopic = null, selectedTopicItems = emptyList()) }
+            controls.update {
+                it.copy(selectedDiscoverTopic = null, selectedTopicItems = emptyList(), isLoadingTopicItems = false)
+            }
             return
         }
+        controls.update { it.copy(selectedDiscoverTopic = topic, isLoadingTopicItems = true) }
         viewModelScope.launch {
-            val matching = repository.getVideosForTopic(topic.id).ifEmpty {
+            val local = repository.getVideosForTopic(topic.id).ifEmpty {
                 uiState.value.allItems.filter { item ->
-                    item.category.equals(topic.name, ignoreCase = true) ||
-                        item.topicList.any { it.equals(topic.name, ignoreCase = true) }
+                    HackerTubeRecommendationEngine.matchesTopic(item, topic.name)
                 }
             }
-            controls.update {
-                it.copy(selectedDiscoverTopic = topic, selectedTopicItems = matching)
+            val resolved = if (local.size >= 12) {
+                HackerTubeRecommendationEngine.applyFiltersAndSort(local, controls.value.discoverFilters)
+            } else {
+                repository.fetchLiveList(
+                    catId = topic.id,
+                    filters = controls.value.discoverFilters,
+                    limit = 40,
+                ).getOrNull().orEmpty().ifEmpty { local }
             }
+            controls.update {
+                it.copy(
+                    selectedDiscoverTopic = topic,
+                    selectedTopicItems = resolved,
+                    isLoadingTopicItems = false,
+                )
+            }
+        }
+    }
+
+    fun updateDiscoverFilters(filters: HackerTubeFilterState) {
+        controls.update { it.copy(discoverFilters = filters) }
+        val query = controls.value.discoverSearchQuery.trim()
+        val topic = controls.value.selectedDiscoverTopic
+        val area = controls.value.selectedDiscoverArea
+        when {
+            query.length >= 2 -> {
+                searchJob?.cancel()
+                searchJob = viewModelScope.launch { runDiscoverSearch(query, filters) }
+            }
+            topic != null -> selectDiscoverTopic(topic)
+            area != null -> selectDiscoverArea(area)
         }
     }
 
@@ -328,14 +627,22 @@ class CurioMainViewModel @Inject constructor(
         controls.update { it.copy(discoverSearchQuery = query) }
         searchJob?.cancel()
         if (query.trim().length < 2) {
-            controls.update { it.copy(discoverSearchResults = emptyList(), isSearchingCatalog = false) }
+            controls.update {
+                it.copy(discoverSearchResults = emptyList(), discoverSearchWeak = false, isSearchingCatalog = false)
+            }
             return
         }
         searchJob = viewModelScope.launch {
             delay(220L)
-            controls.update { it.copy(isSearchingCatalog = true) }
-            val results = repository.searchCatalog(query)
-            controls.update { it.copy(discoverSearchResults = results, isSearchingCatalog = false) }
+            runDiscoverSearch(query, controls.value.discoverFilters)
+        }
+    }
+
+    private suspend fun runDiscoverSearch(query: String, filters: HackerTubeFilterState) {
+        controls.update { it.copy(isSearchingCatalog = true) }
+        val (results, weak) = repository.searchCatalog(query, filters)
+        controls.update {
+            it.copy(discoverSearchResults = results, discoverSearchWeak = weak, isSearchingCatalog = false)
         }
     }
 
@@ -410,7 +717,10 @@ class CurioMainViewModel @Inject constructor(
         }
     }
 
-    fun retryBuiltInSync() = syncBuiltInHackerTube(forceRefresh = true)
+    fun retryBuiltInSync() {
+        syncBuiltInHackerTube(forceRefresh = true)
+        loadHackerTubeExtras()
+    }
 
     fun importFullDataset() {
         viewModelScope.launch {
@@ -424,7 +734,17 @@ class CurioMainViewModel @Inject constructor(
             controls.update {
                 it.copy(isSyncingBuiltIn = true, builtInSyncError = null)
             }
-            handleSyncOutcome(repository.syncBuiltInHackerTube(forceRefresh = forceRefresh), forceRefresh)
+            val outcome = repository.syncBuiltInHackerTube(forceRefresh = forceRefresh)
+            handleSyncOutcome(outcome, forceRefresh)
+            // Automatically upgrade a partial live-API sample (~100 videos) to the complete 6,454-video dataset once
+            if (!autoImportAttempted &&
+                outcome is BuiltInSyncOutcome.Synced &&
+                outcome.backend == DatasetImportState.BACKEND_LIVE_API &&
+                outcome.itemCount < 1000
+            ) {
+                autoImportAttempted = true
+                handleSyncOutcome(repository.importOfficialDataset(forceRefresh = false), forceRefresh = false)
+            }
         }
     }
 
@@ -460,6 +780,7 @@ class CurioMainViewModel @Inject constructor(
                         isSyncingBuiltIn = false,
                         builtInNeedsConfig = false,
                         builtInHasAttemptedSync = true,
+                        builtInSyncError = null,
                         statusMessage = if (forceRefresh) {
                             "Synced ${outcome.itemCount} items from $sourceLabel"
                         } else {
@@ -712,7 +1033,8 @@ class CurioMainViewModel @Inject constructor(
                 SessionGoal.READ_SAVED -> item.isInboxItem
                 else -> true
             }
-            val matchesTopic = topic == CurioCategories.FOR_YOU || item.category.equals(topic, ignoreCase = true)
+            val matchesTopic = topic == CurioCategories.FOR_YOU ||
+                HackerTubeRecommendationEngine.matchesTopic(item, topic)
             matchesGoal && matchesTopic && !item.isCompleted
         }.take(10)
 

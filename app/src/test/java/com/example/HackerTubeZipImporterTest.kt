@@ -125,4 +125,71 @@ class HackerTubeZipImporterTest {
             zipFile.delete()
         }
     }
+
+    @Test
+    fun importZipFile_parsesOfficialHackerTubeDataZipSchema() = runTest {
+        val zipFile = File.createTempFile("hackertube_official", ".zip", context.cacheDir)
+        try {
+            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                zos.putNextEntry(ZipEntry("hackertube-data/taxonomy.json"))
+                zos.write(
+                    """
+                    {"version":"405edcef","areas":[{"id":"ai-data","name":"AI, Machine Learning & Data","categories":[{"id":"machine-learning","name":"Machine learning & deep learning","description":"Neural nets"}]}]}
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("hackertube-data/videos.jsonl"))
+                zos.write(
+                    """
+                    {"vid":"VMj-3S1tku0","url":"https://www.youtube.com/watch?v=VMj-3S1tku0","title":"Building micrograd","channel":"Andrej Karpathy","why_hn":"Best backprop intro","tags":["micrograd","python"],"categories":[{"id":"machine-learning","name":"Machine learning & deep learning","area":"ai-data","area_name":"AI, Machine Learning & Data"}],"hn":{"mentions":18,"recommenders":15,"last_year":2026},"score":19.0}
+                    {"vid":"fNk_zzaMoSs","url":"https://www.youtube.com/watch?v=fNk_zzaMoSs","title":"Vectors","channel":"3Blue1Brown","categories":[{"id":"machine-learning","name":"Machine learning & deep learning","area":"ai-data","area_name":"AI, Machine Learning & Data"}],"score":25.0}
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("hackertube-data/mentions.jsonl"))
+                zos.write(
+                    """
+                    {"hn_comment_id":18314069,"hn_url":"https://news.ycombinator.com/item?id=18314069","vid":"VMj-3S1tku0","author":"Pyxl101","month":"2023-05","stance":"strong_rec","quote":"Made backprop click","text":"Watch [VIDEO]"}
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("hackertube-data/related.jsonl"))
+                zos.write(
+                    """
+                    {"vid":"VMj-3S1tku0","related":[{"vid":"fNk_zzaMoSs","shared_recommenders":3}]}
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+                zos.closeEntry()
+            }
+
+            val importer = HackerTubeZipImporter(
+                context = context,
+                baseClient = OkHttpClient(),
+                contentDao = db.contentDao(),
+                hackerTubeDao = db.hackerTubeDao(),
+            )
+            val result = importer.importZipFile(zipFile, BuiltInSources.HACKERTUBE_SOURCE_ID)
+            assertEquals(2, result.videosImported)
+            assertEquals(1, result.topicsImported)
+            assertEquals(1, result.mentionsImported)
+            assertEquals(1, result.relatedImported)
+
+            val topicVideos = db.hackerTubeDao().getVideosForTopic("machine-learning")
+            assertEquals(2, topicVideos.size)
+            val areaVideos = db.hackerTubeDao().getVideosForArea("AI, Machine Learning & Data")
+            assertEquals(2, areaVideos.size)
+            val related = db.hackerTubeDao().getRelatedItems("VMj-3S1tku0", "VMj-3S1tku0")
+            assertEquals(1, related.size)
+            assertEquals("fNk_zzaMoSs", related.first().id)
+            val mentions = db.hackerTubeDao().getMentionsForVideo("VMj-3S1tku0")
+            assertEquals(1, mentions.size)
+            assertEquals("18314069", mentions.first().id)
+            assertEquals("strong_rec", mentions.first().stance)
+        } finally {
+            zipFile.delete()
+        }
+    }
 }

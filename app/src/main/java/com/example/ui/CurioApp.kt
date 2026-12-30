@@ -5,13 +5,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.OpenableColumns
-import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,13 +47,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.util.UnstableApi
+import com.example.data.player.CurioPlayerCoordinator
+import com.example.data.player.PlayerOverlayMode
 import com.example.model.ContentItem
 import com.example.model.CurioCategories
 import com.example.model.ThemePreference
 import com.example.ui.components.AddVideoSheet
+import com.example.ui.components.CurioMiniPlayerBar
 import com.example.ui.components.SessionSetupSheet
 import com.example.ui.components.SessionSummaryDialog
 import com.example.ui.components.SettingsSheet
@@ -60,15 +71,13 @@ import com.example.ui.screens.LibrarySection
 import com.example.ui.screens.NewPlayerHostScreen
 import com.example.ui.theme.CurioTheme
 import com.example.ui.viewmodel.CurioMainViewModel
+import net.newpipe.newplayer.uiModel.NewPlayerViewModelImpl
 
-private data class ActivePlaybackRequest(
-    val item: ContentItem,
-    val queue: List<ContentItem>,
-    val offlinePath: String?,
-)
-
+@OptIn(UnstableApi::class)
 @Composable
 fun CurioApp(
+    newPlayerViewModel: NewPlayerViewModelImpl,
+    playerCoordinator: CurioPlayerCoordinator,
     pendingSharedText: String?,
     onSharedTextConsumed: () -> Unit,
 ) {
@@ -76,6 +85,7 @@ fun CurioApp(
     val mainViewModel: CurioMainViewModel = viewModel()
 
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    val playerState by playerCoordinator.state.collectAsStateWithLifecycle()
 
     val isDark = when (uiState.preferences.themePreference) {
         ThemePreference.LIGHT -> false
@@ -88,7 +98,6 @@ fun CurioApp(
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showSessionSetup by rememberSaveable { mutableStateOf(false) }
-    var activePlayback by remember { mutableStateOf<ActivePlaybackRequest?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -150,36 +159,27 @@ fun CurioApp(
         mainViewModel.recordExternalOpen(item)
         try {
             val intent = Intent(Intent.ACTION_VIEW, item.canonicalUrl.toUri())
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(intent)
         } catch (_: Exception) {
             // Safe no-op if no browser/app handles URL
         }
     }
 
-    val openExternalWithTarget: (ContentItem, String?, String?) -> Unit = { item, overrideUrl, mimeType ->
-        mainViewModel.recordExternalOpen(item)
-        val rawTarget = overrideUrl?.takeIf { it.isNotBlank() && !it.startsWith("/") } ?: item.canonicalUrl
-        try {
-            val intent = if (!mimeType.isNullOrBlank() && (rawTarget.startsWith("content://") || rawTarget == overrideUrl)) {
-                Intent(Intent.ACTION_VIEW).setDataAndType(rawTarget.toUri(), mimeType)
-            } else {
-                Intent(Intent.ACTION_VIEW, rawTarget.toUri())
-            }
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            // Safe no-op if no browser/player app handles URI
-        }
-    }
-
     var pendingDownloadItem by remember { mutableStateOf<ContentItem?>(null) }
+    var pendingPlaybackRequest by remember { mutableStateOf<Pair<ContentItem, List<ContentItem>>?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
-        val pending = pendingDownloadItem
+        val pendingDl = pendingDownloadItem
         pendingDownloadItem = null
-        if (pending != null) {
-            mainViewModel.enqueueDownload(pending)
+        if (pendingDl != null) {
+            mainViewModel.enqueueDownload(pendingDl)
+        }
+        val pendingPlay = pendingPlaybackRequest
+        pendingPlaybackRequest = null
+        if (pendingPlay != null) {
+            playerCoordinator.openOrExpand(pendingPlay.first, pendingPlay.second)
         }
     }
 
@@ -198,236 +198,284 @@ fun CurioApp(
         }
     }
 
+    val openQueue: (ContentItem, List<ContentItem>) -> Unit = { item, queue ->
+        val needsNotificationPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsNotificationPrompt && playerState.activeItemId == null) {
+            pendingPlaybackRequest = item to queue
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            playerCoordinator.openOrExpand(item, queue)
+        }
+    }
+
     val openItem: (ContentItem) -> Unit = { item ->
-        val offline = uiState.completedDownloadsMap[item.id]
-        activePlayback = ActivePlaybackRequest(
-            item = item,
-            queue = listOf(item),
-            offlinePath = offline,
-        )
+        openQueue(item, listOf(item))
+    }
+
+    val activeItem = remember(playerState.activeItemId, uiState.allItems) {
+        val id = playerState.activeItemId ?: return@remember null
+        uiState.allItems.firstOrNull { it.id == id }
+    }
+    val activeQueue = remember(playerState.queueIds, uiState.allItems) {
+        val map = uiState.allItems.associateBy { it.id }
+        playerState.queueIds.mapNotNull { map[it] }
     }
 
     CurioTheme(darkTheme = isDark) {
-        if (activePlayback != null) {
-            val req = activePlayback!!
-            val latestItem = uiState.allItems.firstOrNull { it.id == req.item.id } ?: req.item
-            val videoKey = remember(latestItem.id, latestItem.resolverKey, latestItem.canonicalUrl) {
-                latestItem.resolverKey
-                    ?: latestItem.canonicalUrl.substringAfter("v=", "").substringBefore("&").ifBlank { latestItem.id }
-            }
-            val mentions by remember(videoKey) {
-                mainViewModel.observeMentionsForVideo(videoKey)
-            }.collectAsStateWithLifecycle(initialValue = emptyList())
-            val relatedItems by remember(latestItem.id, videoKey) {
-                mainViewModel.observeRelatedForVideo(latestItem.id, videoKey)
-            }.collectAsStateWithLifecycle(initialValue = emptyList())
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Persistent four-tab shell (never torn down when player expands or collapses)
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 600.dp
+                val showMiniBar = playerState.overlayMode == PlayerOverlayMode.MINI && activeItem != null
 
-            LaunchedEffect(latestItem.id) {
-                mainViewModel.refreshVideoDetail(latestItem)
-            }
-
-            NewPlayerHostScreen(
-                item = latestItem,
-                offlineLocalPath = req.offlinePath,
-                queue = req.queue,
-                mentions = mentions,
-                relatedItems = relatedItems,
-                onResolveStream = { item, force -> mainViewModel.resolveStreamForItem(item, force) },
-                onOpenExternal = openExternalWithTarget,
-                onToggleFavorite = mainViewModel::toggleFavorite,
-                onToggleWatchLater = mainViewModel::toggleWatchLater,
-                onToggleCompleted = mainViewModel::toggleCompleted,
-                onDismiss = mainViewModel::dismissRecommendation,
-                onDownload = requestDownload,
-                onSelectQueueItem = { next ->
-                    activePlayback = ActivePlaybackRequest(
-                        item = next,
-                        queue = req.queue,
-                        offlinePath = uiState.completedDownloadsMap[next.id],
-                    )
-                },
-                onOpenRelated = { related ->
-                    activePlayback = ActivePlaybackRequest(
-                        item = related,
-                        queue = listOf(related),
-                        offlinePath = uiState.completedDownloadsMap[related.id],
-                    )
-                },
-                onBack = { activePlayback = null },
-            )
-            return@CurioTheme
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
-
-            Scaffold(
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                bottomBar = {
-                    if (!useRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                        ) {
-                            TopLevelTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes),
-                                        )
-                                    },
-                                    label = { Text(stringResource(tab.labelRes)) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag),
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        Column {
+                            if (showMiniBar && !useRail && activeItem != null) {
+                                CurioMiniPlayerBar(
+                                    item = activeItem,
+                                    playerState = playerState,
+                                    onExpand = playerCoordinator::expandFromMini,
+                                    onTogglePlayPause = playerCoordinator::togglePlayPause,
+                                    onClose = playerCoordinator::closeAndStop,
                                 )
                             }
-                        }
-                    }
-                },
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    if (useRail) {
-                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                            TopLevelTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes),
-                                        )
-                                    },
-                                    label = { Text(stringResource(tab.labelRes)) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag),
-                                )
-                            }
-                        }
-                    }
-
-                    Box(modifier = Modifier.weight(1f)) {
-                        when (currentTab) {
-                            TopLevelTab.HOME -> HomeScreen(
-                                uiState = uiState,
-                                onSearchChange = mainViewModel::onHomeSearchChange,
-                                onCategorySelected = mainViewModel::selectCategory,
-                                onLoadMore = mainViewModel::loadMoreHomeItems,
-                                onOpenItem = openItem,
-                                onOpenExternal = openExternal,
-                                onToggleFavorite = mainViewModel::toggleFavorite,
-                                onToggleWatchLater = mainViewModel::toggleWatchLater,
-                                onToggleCompleted = mainViewModel::toggleCompleted,
-                                onDismissItem = mainViewModel::dismissRecommendation,
-                                onDownload = requestDownload,
-                                onAddToPlaylist = mainViewModel::addItemToPlaylist,
-                                onDeleteItem = mainViewModel::deleteItem,
-                                onOpenAddSheet = { showAddSheet = true },
-                                onOpenDiscover = { currentTab = TopLevelTab.DISCOVER },
-                                onRetrySync = mainViewModel::retryBuiltInSync,
-                                onOpenInbox = {
-                                    libraryInitialSection = LibrarySection.INBOX
-                                    currentTab = TopLevelTab.LIBRARY
-                                },
-                                onOpenSettings = { showSettingsSheet = true },
-                                onOpenSessionSetup = { showSessionSetup = true },
-                                onTogglePauseSession = mainViewModel::togglePauseSession,
-                                onEndSession = mainViewModel::endSession,
-                            )
-
-                            TopLevelTab.DISCOVER -> DiscoverScreen(
-                                uiState = uiState,
-                                onSourceFilterSelected = mainViewModel::selectDiscoverSource,
-                                onSearchChange = mainViewModel::onDiscoverSearchChange,
-                                onSelectArea = mainViewModel::selectDiscoverArea,
-                                onSelectTopic = mainViewModel::selectDiscoverTopic,
-                                onProbeUrlChange = mainViewModel::onProbeUrlChange,
-                                onInspectUrl = mainViewModel::inspectUrl,
-                                onSaveProbedStream = { probe ->
-                                    mainViewModel.addDirectStream(
-                                        url = probe.resolvedUrl,
-                                        title = null,
-                                        creator = null,
-                                        category = CurioCategories.FOR_YOU,
-                                    )
-                                },
-                                onOpenItem = openItem,
-                                onPlayAll = { queue ->
-                                    val first = queue.firstOrNull() ?: return@DiscoverScreen
-                                    activePlayback = ActivePlaybackRequest(
-                                        item = first,
-                                        queue = queue,
-                                        offlinePath = uiState.completedDownloadsMap[first.id],
-                                    )
-                                },
-                                onAddFeedSource = mainViewModel::addFeedSource,
-                                onSyncFeed = mainViewModel::syncFeed,
-                                onDeleteFeed = mainViewModel::removeFeedSource,
-                                onToggleFeedEnabled = mainViewModel::toggleFeedEnabled,
-                                onConfigureHackerTubeUrl = mainViewModel::configureBuiltInHackerTubeUrl,
-                                onRefreshBuiltIn = mainViewModel::retryBuiltInSync,
-                                onImportFullDataset = mainViewModel::importFullDataset,
-                            )
-
-                            TopLevelTab.LIBRARY -> LibraryScreen(
-                                uiState = uiState,
-                                initialSection = libraryInitialSection,
-                                onOpenItem = openItem,
-                                onOpenExternal = openExternal,
-                                onToggleFavorite = mainViewModel::toggleFavorite,
-                                onToggleWatchLater = mainViewModel::toggleWatchLater,
-                                onToggleCompleted = mainViewModel::toggleCompleted,
-                                onDismissItem = mainViewModel::dismissRecommendation,
-                                onDownload = requestDownload,
-                                onAddToPlaylist = mainViewModel::addItemToPlaylist,
-                                onDeleteItem = mainViewModel::deleteItem,
-                                onDismissInbox = mainViewModel::dismissInbox,
-                                onUpdateNote = mainViewModel::updateNote,
-                                onCreatePlaylist = mainViewModel::createPlaylist,
-                                onDeletePlaylist = mainViewModel::deletePlaylist,
-                                onClearHistory = mainViewModel::clearHistory,
-                            )
-
-                            TopLevelTab.DOWNLOADS -> DownloadsScreen(
-                                downloads = uiState.downloads,
-                                availableStorageBytes = uiState.availableStorageBytes,
-                                onPause = mainViewModel::pauseDownload,
-                                onResume = mainViewModel::resumeDownload,
-                                onDelete = mainViewModel::deleteDownload,
-                                onPlayOffline = { task ->
-                                    val item = uiState.allItems.firstOrNull { it.id == task.contentId }
-                                    if (item != null) {
-                                        activePlayback = ActivePlaybackRequest(
-                                            item = item,
-                                            queue = listOf(item),
-                                            offlinePath = task.localFilePath,
+                            if (!useRail) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                ) {
+                                    TopLevelTab.entries.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = tab },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = stringResource(tab.labelRes),
+                                                )
+                                            },
+                                            label = { Text(stringResource(tab.labelRes)) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                            modifier = Modifier.testTag(tab.testTag),
                                         )
                                     }
-                                },
-                            )
+                                }
+                            }
+                        }
+                    },
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        if (useRail) {
+                            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                                TopLevelTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.labelRes),
+                                            )
+                                        },
+                                        label = { Text(stringResource(tab.labelRes)) },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag),
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                when (currentTab) {
+                                    TopLevelTab.HOME -> HomeScreen(
+                                        uiState = uiState,
+                                        onSearchChange = mainViewModel::onHomeSearchChange,
+                                        onCategorySelected = mainViewModel::selectCategory,
+                                        onLoadMore = mainViewModel::loadMoreHomeItems,
+                                        onOpenItem = openItem,
+                                        onOpenExternal = openExternal,
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onToggleWatchLater = mainViewModel::toggleWatchLater,
+                                        onToggleCompleted = mainViewModel::toggleCompleted,
+                                        onDismissItem = mainViewModel::dismissRecommendation,
+                                        onDownload = requestDownload,
+                                        onAddToPlaylist = mainViewModel::addItemToPlaylist,
+                                        onDeleteItem = mainViewModel::deleteItem,
+                                        onOpenAddSheet = { showAddSheet = true },
+                                        onOpenDiscover = { currentTab = TopLevelTab.DISCOVER },
+                                        onRetrySync = mainViewModel::retryBuiltInSync,
+                                        onOpenInbox = {
+                                            libraryInitialSection = LibrarySection.INBOX
+                                            currentTab = TopLevelTab.LIBRARY
+                                        },
+                                        onOpenSettings = { showSettingsSheet = true },
+                                        onOpenSessionSetup = { showSessionSetup = true },
+                                        onTogglePauseSession = mainViewModel::togglePauseSession,
+                                        onEndSession = mainViewModel::endSession,
+                                        onHomeFiltersChange = mainViewModel::updateHomeFilters,
+                                        onImportFullDataset = mainViewModel::importFullDataset,
+                                    )
+
+                                    TopLevelTab.DISCOVER -> DiscoverScreen(
+                                        uiState = uiState,
+                                        onSourceFilterSelected = mainViewModel::selectDiscoverSource,
+                                        onSearchChange = mainViewModel::onDiscoverSearchChange,
+                                        onSelectArea = mainViewModel::selectDiscoverArea,
+                                        onSelectTopic = mainViewModel::selectDiscoverTopic,
+                                        onProbeUrlChange = mainViewModel::onProbeUrlChange,
+                                        onInspectUrl = mainViewModel::inspectUrl,
+                                        onSaveProbedStream = { probe ->
+                                            mainViewModel.addDirectStream(
+                                                url = probe.resolvedUrl,
+                                                title = null,
+                                                creator = null,
+                                                category = CurioCategories.FOR_YOU,
+                                            )
+                                        },
+                                        onOpenItem = openItem,
+                                        onPlayAll = { queue ->
+                                            val first = queue.firstOrNull() ?: return@DiscoverScreen
+                                            openQueue(first, queue)
+                                        },
+                                        onAddFeedSource = mainViewModel::addFeedSource,
+                                        onSyncFeed = mainViewModel::syncFeed,
+                                        onDeleteFeed = mainViewModel::removeFeedSource,
+                                        onToggleFeedEnabled = mainViewModel::toggleFeedEnabled,
+                                        onConfigureHackerTubeUrl = mainViewModel::configureBuiltInHackerTubeUrl,
+                                        onRefreshBuiltIn = mainViewModel::retryBuiltInSync,
+                                        onImportFullDataset = mainViewModel::importFullDataset,
+                                        onDiscoverFiltersChange = mainViewModel::updateDiscoverFilters,
+                                        onOpenCuratedPlaylist = mainViewModel::openCuratedPlaylist,
+                                        onCloseCuratedPlaylist = mainViewModel::closeCuratedPlaylist,
+                                        onOpenQueue = openQueue,
+                                    )
+
+                                    TopLevelTab.LIBRARY -> LibraryScreen(
+                                        uiState = uiState,
+                                        initialSection = libraryInitialSection,
+                                        onOpenItem = openItem,
+                                        onOpenExternal = openExternal,
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onToggleWatchLater = mainViewModel::toggleWatchLater,
+                                        onToggleCompleted = mainViewModel::toggleCompleted,
+                                        onDismissItem = mainViewModel::dismissRecommendation,
+                                        onDownload = requestDownload,
+                                        onAddToPlaylist = mainViewModel::addItemToPlaylist,
+                                        onDeleteItem = mainViewModel::deleteItem,
+                                        onDismissInbox = mainViewModel::dismissInbox,
+                                        onUpdateNote = mainViewModel::updateNote,
+                                        onCreatePlaylist = mainViewModel::createPlaylist,
+                                        onDeletePlaylist = mainViewModel::deletePlaylist,
+                                        onClearHistory = mainViewModel::clearHistory,
+                                    )
+
+                                    TopLevelTab.DOWNLOADS -> DownloadsScreen(
+                                        downloads = uiState.downloads,
+                                        availableStorageBytes = uiState.availableStorageBytes,
+                                        onPause = mainViewModel::pauseDownload,
+                                        onResume = mainViewModel::resumeDownload,
+                                        onDelete = mainViewModel::deleteDownload,
+                                        onPlayOffline = { task ->
+                                            val item = uiState.allItems.firstOrNull { it.id == task.contentId }
+                                            if (item != null) {
+                                                openItem(item)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            if (showMiniBar && useRail && activeItem != null) {
+                                CurioMiniPlayerBar(
+                                    item = activeItem,
+                                    playerState = playerState,
+                                    onExpand = playerCoordinator::expandFromMini,
+                                    onTogglePlayPause = playerCoordinator::togglePlayPause,
+                                    onClose = playerCoordinator::closeAndStop,
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            // Single persistent NewPlayer overlay slot (mounted ONLY when EXPANDED so Activity
+            // orientation/system bars remain untouched during Mini browsing; singleton NewPlayerImpl
+            // and NewPlayerService stay alive continuously across collapse & tab switches).
+            AnimatedVisibility(
+                visible = playerState.overlayMode == PlayerOverlayMode.EXPANDED && activeItem != null,
+                enter = slideInVertically(initialOffsetY = { it / 4 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
+            ) {
+                val item = activeItem ?: return@AnimatedVisibility
+                val videoKey = remember(item.id, item.resolverKey, item.canonicalUrl) {
+                    item.resolverKey
+                        ?: item.canonicalUrl.substringAfter("v=", "").substringBefore("&").ifBlank { item.id }
+                }
+                val mentions by remember(videoKey) {
+                    mainViewModel.observeMentionsForVideo(videoKey)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val relatedItems by remember(item.id, videoKey) {
+                    mainViewModel.observeRelatedForVideo(item.id, videoKey)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                LaunchedEffect(item.id) {
+                    mainViewModel.refreshVideoDetail(item)
+                }
+
+                NewPlayerHostScreen(
+                    item = item,
+                    playerState = playerState,
+                    newPlayerViewModel = newPlayerViewModel,
+                    queue = activeQueue,
+                    mentions = mentions,
+                    relatedItems = relatedItems,
+                    onCollapseToMini = playerCoordinator::collapseToMini,
+                    onRetryStream = playerCoordinator::retryCurrent,
+                    onOpenExternal = openExternal,
+                    onToggleFavorite = mainViewModel::toggleFavorite,
+                    onToggleWatchLater = mainViewModel::toggleWatchLater,
+                    onToggleCompleted = mainViewModel::toggleCompleted,
+                    onDismiss = { dismissed ->
+                        mainViewModel.dismissRecommendation(dismissed)
+                        playerCoordinator.closeAndStop()
+                    },
+                    onDownload = requestDownload,
+                    onSelectQueueItem = { next ->
+                        playerCoordinator.openOrExpand(next, activeQueue.ifEmpty { listOf(next) })
+                    },
+                    onOpenRelated = { related ->
+                        playerCoordinator.openOrExpand(related, listOf(related))
+                    },
+                    onTopicClick = { label ->
+                        playerCoordinator.collapseToMini()
+                        currentTab = TopLevelTab.HOME
+                        mainViewModel.filterByChipLabel(label)
+                    },
+                )
             }
         }
 

@@ -1,8 +1,13 @@
 package com.example.data.recommendation
 
+import com.example.data.remote.HackerTubeApiClient
 import com.example.model.ContentItem
 import com.example.model.CurioCategories
+import com.example.model.HackerTubeFilterState
 import com.example.model.RecommendationSignalsSummary
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlin.math.ln
 
 /**
@@ -109,6 +114,64 @@ object HackerTubeRecommendationEngine {
                     .thenByDescending { it.recommendationScore ?: 0.0 },
             )
 
+    /**
+     * Applies HackerTube-compatible filter & sort criteria strictly against real known fields.
+     * Items missing a required timestamp/duration/viewCount are excluded only when that filter is active.
+     */
+    fun applyFiltersAndSort(
+        items: List<ContentItem>,
+        filters: HackerTubeFilterState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<ContentItem> {
+        if (!filters.hasActiveFilters) return items
+        val oneYearAgoMs = Instant.ofEpochMilli(nowEpochMs).minus(365, ChronoUnit.DAYS).toEpochMilli()
+
+        val filtered = items.filter { item ->
+            val matchesDate = when (filters.date) {
+                "" -> true
+                "year" -> (item.publishedAtEpochMs ?: 0L) >= oneYearAgoMs
+                "2020s" -> publishYear(item) in 2020..2029
+                "2010s" -> publishYear(item) in 2010..2019
+                "2000s" -> publishYear(item) in 2000..2009
+                else -> true
+            }
+            val matchesDuration = when (filters.duration) {
+                "" -> true
+                "short" -> item.durationMs != null && item.durationMs < 4 * 60_000L
+                "medium" -> item.durationMs != null && item.durationMs in (4 * 60_000L)..(20 * 60_000L)
+                "long" -> item.durationMs != null && item.durationMs in (20 * 60_000L + 1L)..(60 * 60_000L)
+                "xlong" -> item.isConfirmedLongForm
+                else -> true
+            }
+            val matchesGems = !filters.gemsOnly || (item.viewCount != null && item.viewCount < 100_000L)
+            matchesDate && matchesDuration && matchesGems
+        }
+
+        return when (filters.sort) {
+            "recent" -> filtered.sortedWith(
+                compareByDescending<ContentItem> { it.lastMentionedAtEpochMs ?: 0L }
+                    .thenByDescending { it.publishedAtEpochMs ?: 0L }
+                    .thenByDescending { it.recommendationScore ?: 0.0 },
+            )
+            "date" -> filtered.sortedByDescending { it.publishedAtEpochMs ?: 0L }
+            "old" -> filtered.sortedWith(
+                compareBy<ContentItem> { it.publishedAtEpochMs == null }
+                    .thenBy { it.publishedAtEpochMs ?: Long.MAX_VALUE },
+            )
+            "views" -> filtered.sortedByDescending { it.viewCount ?: -1L }
+            "hn" -> filtered.sortedWith(
+                compareByDescending<ContentItem> { it.mentionCount ?: 0 }
+                    .thenByDescending { it.recommendationScore ?: 0.0 },
+            )
+            else -> filtered
+        }
+    }
+
+    private fun publishYear(item: ContentItem): Int? {
+        val ms = item.publishedAtEpochMs ?: return null
+        return Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).year
+    }
+
     fun summarizeSignals(items: List<ContentItem>): RecommendationSignalsSummary {
         val liked = items.filter { it.isFavorite }
         val watched = items.filter { it.lastPlayedAtEpochMs != null || it.playCount > 0 || it.isCompleted }
@@ -134,7 +197,7 @@ object HackerTubeRecommendationEngine {
         )
     }
 
-    private fun matchesTopic(item: ContentItem, topicFilter: String?): Boolean {
+    fun matchesTopic(item: ContentItem, topicFilter: String?): Boolean {
         if (topicFilter.isNullOrBlank() ||
             topicFilter.equals(CurioCategories.FOR_YOU, true) ||
             topicFilter.equals(CurioCategories.RECENT, true) ||
@@ -143,9 +206,12 @@ object HackerTubeRecommendationEngine {
             return true
         }
         val normalized = topicFilter.trim().lowercase()
+        val slug = HackerTubeApiClient.slugify(normalized)
         return item.category.equals(topicFilter, ignoreCase = true) ||
+            HackerTubeApiClient.slugify(item.category) == slug ||
             item.areaName?.equals(topicFilter, ignoreCase = true) == true ||
-            item.topicList.any { it.lowercase() == normalized }
+            item.areaName?.let { HackerTubeApiClient.slugify(it) == slug } == true ||
+            item.topicList.any { it.equals(topicFilter, ignoreCase = true) || HackerTubeApiClient.slugify(it) == slug }
     }
 
     private fun applyLightCreatorDiversity(ordered: List<ContentItem>): List<ContentItem> {

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Curio</string>
+    <string name="app_name">Kestrel</string>
     <string name="app_tagline">Feed your curiosity.</string>
 
     <!-- Bottom Navigation (exactly 4) -->
@@ -27,6 +27,9 @@
     <string name="action_like">Like</string>
     <string name="action_liked">Liked</string>
     <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_collapse_player">Minimize player</string>
+    <string name="action_try_mp4_fallback">Try MP4 fallback</string>
     <string name="action_done">Done</string>
     <string name="action_load_more">Load more</string>
     <string name="action_clear_search">Clear search</string>
@@ -107,7 +110,7 @@
     <string name="discover_inspect_action">Inspect</string>
     <string name="discover_feeds_title">Additional sources</string>
     <string name="discover_feeds_empty">No custom RSS/Atom or dataset feeds added yet.</string>
-    <string name="discover_hackertube_note">Curio tries HackerTube\'s live JSON API first and automatically falls back to the published ODC-By 1.0 zip export. You only need this override if using a mirror.</string>
+    <string name="discover_hackertube_note">Kestrel tries HackerTube\'s live JSON API first and automatically falls back to the published ODC-By 1.0 zip export. You only need this override if using a mirror.</string>
     <string name="discover_add_feed_title">Add source feed</string>
     <string name="discover_feed_name_hint">Source name</string>
     <string name="discover_feed_url_hint">RSS/Atom or JSON/JSONL URL</string>
@@ -119,6 +122,24 @@
     <string name="discover_never_synced">Not synced yet</string>
     <string name="discover_items_count">%1$d items</string>
     <string name="discover_manage_sources">Manage sources</string>
+    <string name="discover_playlists_start">Start here</string>
+    <string name="discover_playlists_deep">Deep dives</string>
+    <string name="discover_playlists_subtitle">Curated playlists from what Hacker News recommends, in order.</string>
+    <string name="discover_site_stats">%1$s videos • %2$s HN comments • %3$d topics in %4$d areas</string>
+    <string name="discover_weak_search_note">No strong matches — showing the closest videos.</string>
+    <string name="discover_partial_catalog_banner">Showing %1$d of %2$s HackerTube videos. Load full catalogue for all topics and HN mentions.</string>
+    <string name="discover_load_full_catalog">Load all</string>
+    <string name="playlist_meta_line">%1$d videos • %2$s</string>
+    <string name="filters_button">Filters</string>
+    <string name="filters_sheet_title">Filter &amp; sort</string>
+    <string name="action_clear_filters">Reset</string>
+    <string name="filters_sort_by">Sort by</string>
+    <string name="filters_duration">Duration</string>
+    <string name="filters_upload_date">Upload date</string>
+    <string name="filters_type">Type</string>
+    <string name="filters_features">Features</string>
+    <string name="filters_hidden_gems">Hidden gems (&lt;100k views)</string>
+    <string name="filters_evergreen">Evergreen only</string>
 
     <!-- Library -->
     <string name="library_title">Library</string>
@@ -136,7 +157,7 @@
     <string name="library_empty_playlists">No playlists yet. Create a playlist to organize videos and saved links intentionally.</string>
     <string name="library_empty_history">No playback history yet. Items appear here after you play or open them.</string>
     <string name="library_empty_continue">Nothing in progress. Partially watched direct or local videos show up here.</string>
-    <string name="library_empty_saved">No saved items yet. Curio automatically populates this library from HackerTube.</string>
+    <string name="library_empty_saved">No saved items yet. Kestrel automatically populates this library from HackerTube.</string>
     <string name="library_create_playlist">New playlist</string>
     <string name="library_playlist_name_hint">Playlist name</string>
     <string name="library_playlist_count_single">%1$d item</string>
@@ -151,7 +172,7 @@
     <string name="downloads_storage_free">%1$s available on device</string>
     <string name="downloads_storage_unknown">Storage info unavailable</string>
     <string name="downloads_empty_title">No downloads yet</string>
-    <string name="downloads_empty_body">Download permitted progressive MP4/audio files, RSS enclosures, or adaptive HLS/DASH streams (via Media3 DownloadService) for offline use. Curio does not bypass YouTube or platform download restrictions.</string>
+    <string name="downloads_empty_body">Download permitted progressive MP4/audio files, RSS enclosures, or adaptive HLS/DASH streams (via Media3 DownloadService) for offline use. Kestrel does not bypass YouTube or platform download restrictions.</string>
     <string name="downloads_section_active">Active</string>
     <string name="downloads_section_queued">Queued</string>
     <string name="downloads_section_completed">Completed</string>
@@ -182,10 +203,9 @@
     <string name="player_external_title">External playback source</string>
     <string name="player_external_body">This item links to an external platform (%1$s) without a permitted direct media stream. Open it in its official app or browser instead.</string>
     <string name="player_offline_badge">Playing offline copy</string>
-    <string name="player_engine_note">Streams resolve on demand via TeamNewPipe NewPipeExtractor. Embedded playback attaches TeamNewPipe NewPlayer once the pinned Codeberg composite build is configured with -Pcurio.newplayer.dir (no parallel Media3 player UI).</string>
-    <string name="newplayer_pending_title">Stream resolved • NewPlayer host</string>
-    <string name="newplayer_resolving_stream">Resolving stream via NewPipeExtractor…</string>
-    <string name="newplayer_stream_ready">Playable stream resolved and ready</string>
+    <string name="player_engine_note">Powered by TeamNewPipe NewPlayer (v0.3.2-alpha) and NewPipeExtractor (v0.27.2).</string>
+    <string name="newplayer_resolving_stream">Loading stream…</string>
+    <string name="newplayer_recovering_stream">Refreshing stream…</string>
     <string name="detail_why_hn_likes">Why Hacker News likes it</string>
     <string name="detail_hn_mentions_title">Hacker News mentions (%1$d)</string>
     <string name="detail_related_videos">Related videos</string>
@@ -222,10 +242,10 @@
     <string name="settings_recommendations_desc">All signals stay on your device with no account required. Likes boost matching topics and related videos; watched items demote; dismissed items stay hidden.</string>
     <string name="settings_reset_recommendations">Reset personalization</string>
     <string name="settings_about">Open-source &amp; licensing</string>
-    <string name="settings_about_desc">Curio is independent and local-first. HackerTube dataset is ODC-By 1.0 (attributed to HackerTube and open-index/hacker-news); YouTube video rights belong to their creators. See SOURCES_AND_ATTRIBUTION.md and THIRD_PARTY_NOTICES.md.</string>
+    <string name="settings_about_desc">Kestrel is independent and local-first. HackerTube dataset is ODC-By 1.0 (attributed to HackerTube and open-index/hacker-news); YouTube video rights belong to their creators. See SOURCES_AND_ATTRIBUTION.md and THIRD_PARTY_NOTICES.md.</string>
 
     <!-- Share / Add Sheet -->
-    <string name="add_sheet_title">Add to Curio</string>
+    <string name="add_sheet_title">Add to Kestrel</string>
     <string name="add_sheet_local_title">Pick device video</string>
     <string name="add_sheet_local_desc">Uses the zero-permission system Photo Picker.</string>
     <string name="add_sheet_stream_title">Direct stream URL</string>

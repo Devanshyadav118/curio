@@ -7,7 +7,11 @@ import com.example.model.CurioPreferences
 import com.example.model.DatasetImportState
 import com.example.model.DownloadTask
 import com.example.model.FeedSource
+import com.example.model.HackerTubeFilterState
 import com.example.model.HackerTubeMention
+import com.example.model.HackerTubePlaylistDetail
+import com.example.model.HackerTubePlaylistSummary
+import com.example.model.HackerTubeStats
 import com.example.model.HackerTubeTopic
 import com.example.model.Playlist
 import com.example.model.StreamResolution
@@ -38,8 +42,19 @@ interface CurioRepository {
 
     fun observeMentionsForVideo(videoId: String): Flow<List<HackerTubeMention>>
     fun observeRelatedForVideo(contentId: String, videoKey: String): Flow<List<ContentItem>>
-    suspend fun searchCatalog(query: String): List<ContentItem>
+    suspend fun searchCatalog(query: String, filters: HackerTubeFilterState = HackerTubeFilterState()): Pair<List<ContentItem>, Boolean>
     suspend fun getVideosForTopic(topicId: String): List<ContentItem>
+    suspend fun getVideosForArea(areaName: String): List<ContentItem>
+    suspend fun fetchLiveList(
+        catId: String? = null,
+        areaId: String? = null,
+        filters: HackerTubeFilterState = HackerTubeFilterState(),
+        limit: Int = 36,
+        offset: Int = 0,
+    ): Result<List<ContentItem>>
+    suspend fun fetchCuratedPlaylists(): Result<List<HackerTubePlaylistSummary>>
+    suspend fun fetchPlaylistDetail(slug: String): Result<HackerTubePlaylistDetail>
+    suspend fun fetchSiteStats(): Result<HackerTubeStats>
     suspend fun refreshVideoDetail(item: ContentItem)
 
     suspend fun getItemById(id: String): ContentItem?

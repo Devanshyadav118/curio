@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.ThumbDownOffAlt
@@ -34,7 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AssistChip
@@ -51,14 +52,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -66,30 +68,45 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.player.CurioPlayerUiState
 import com.example.model.ContentItem
 import com.example.model.HackerTubeMention
-import com.example.model.StreamResolution
 import com.example.ui.components.Formatters
-import kotlinx.coroutines.launch
+import com.example.ui.theme.CurioDarkColorScheme
+import com.example.ui.theme.CurioLightColorScheme
+import com.example.ui.theme.FrameDeckTypography
+import kotlinx.coroutines.flow.collectLatest
+import net.newpipe.newplayer.ui.NewPlayerUI
+import net.newpipe.newplayer.uiModel.NewPlayerUIEvent
+import net.newpipe.newplayer.uiModel.NewPlayerViewModelImpl
+import net.newpipe.newplayer.uiModel.UIModeState
+
+private const val DRAG_COLLAPSE_THRESHOLD_PX = 140f
 
 /**
- * Host destination reserved for the complete TeamNewPipe NewPlayer Compose UI
- * once the pinned Codeberg composite build is linked via Hilt MediaRepository.
+ * Persistent expanded host for the genuine vendored TeamNewPipe [NewPlayerUI] (v0.3.2-alpha).
  *
- * Intentionally contains NO parallel Media3 ExoPlayer UI.
+ * - Owns NO Media3 PlayerView and creates NO player instance.
+ * - Yields the entire viewport to [NewPlayerUI] in fullscreen, audio-fullscreen, and PiP modes.
+ * - Renders Curio's genuine HackerTube metadata, mentions, related videos, and actions below the
+ *   embedded player slot.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun NewPlayerHostScreen(
     item: ContentItem,
-    offlineLocalPath: String?,
+    playerState: CurioPlayerUiState,
+    newPlayerViewModel: NewPlayerViewModelImpl,
     queue: List<ContentItem>,
     mentions: List<HackerTubeMention>,
     relatedItems: List<ContentItem>,
-    onResolveStream: suspend (ContentItem, Boolean) -> StreamResolution,
-    onOpenExternal: (ContentItem, String?, String?) -> Unit,
+    onCollapseToMini: () -> Unit,
+    onRetryStream: (Boolean) -> Unit,
+    onOpenExternal: (ContentItem) -> Unit,
     onToggleFavorite: (ContentItem) -> Unit,
     onToggleWatchLater: (ContentItem) -> Unit,
     onToggleCompleted: (ContentItem) -> Unit,
@@ -97,117 +114,219 @@ fun NewPlayerHostScreen(
     onDownload: (ContentItem) -> Unit,
     onSelectQueueItem: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
-    onBack: () -> Unit,
+    onTopicClick: (String) -> Unit = {},
 ) {
-    BackHandler(onBack = onBack)
+    val npUiState by newPlayerViewModel.uiState.collectAsStateWithLifecycle()
+    val uiMode = npUiState.presentation.uiMode
+    val isAudioMode = uiMode == UIModeState.EMBEDDED_AUDIO ||
+        uiMode == UIModeState.FULLSCREEN_AUDIO ||
+        uiMode == UIModeState.AUDIO_CHAPTER_SELECT ||
+        uiMode == UIModeState.AUDIO_STREAM_SELECT
+    val isExclusivePlayerMode = uiMode.fullscreen ||
+        uiMode == UIModeState.PIP ||
+        uiMode == UIModeState.FULLSCREEN_AUDIO ||
+        uiMode == UIModeState.AUDIO_CHAPTER_SELECT ||
+        uiMode == UIModeState.AUDIO_STREAM_SELECT
 
-    val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
-    var isResolving by remember(item.id, offlineLocalPath) { mutableStateOf(true) }
-    var resolution by remember(item.id, offlineLocalPath) { mutableStateOf<StreamResolution?>(null) }
-    var mentionsExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
-
-    LaunchedEffect(item.id, offlineLocalPath) {
-        isResolving = true
-        resolution = if (!offlineLocalPath.isNullOrBlank()) {
-            StreamResolution.Playable(
-                streamUrl = offlineLocalPath,
-                mimeType = item.mimeType,
-                isOffline = true,
-            )
-        } else {
-            onResolveStream(item, item.isStreamExpired())
-        }
-        isResolving = false
+    // NewPlayer's VideoPlayerUI uses Surface(color = Color.Black) without explicit contentColor,
+    // which relies on darkColorScheme.surface matching Color.Black so contentColorFor(Color.Black)
+    // resolves to onSurface instead of falling back to the host app's light-theme LocalContentColor.
+    val playerDarkColorScheme = remember {
+        CurioDarkColorScheme.copy(
+            background = Color.Black,
+            surface = Color.Black,
+            onBackground = Color.White,
+            onSurface = Color.White,
+            onSurfaceVariant = Color.White,
+        )
     }
+
+    // Collapse to mini-player when Back isn't consumed by NewPlayerUI's own fullscreen/sheet BackHandler
+    BackHandler(enabled = !isExclusivePlayerMode) {
+        onCollapseToMini()
+    }
+
+    var accumulatedDrag by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(newPlayerViewModel) {
+        newPlayerViewModel.uiEvent.collectLatest { event ->
+            when (event) {
+                is NewPlayerUIEvent.OnBackPressed -> onCollapseToMini()
+                is NewPlayerUIEvent.DragDownBy -> {
+                    accumulatedDrag += event.value
+                    if (accumulatedDrag >= DRAG_COLLAPSE_THRESHOLD_PX) {
+                        accumulatedDrag = 0f
+                        onCollapseToMini()
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    if (isExclusivePlayerMode) {
+        // Fullscreen / PiP / Audio fullscreen: NewPlayerUI owns the whole screen and system bars.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = if (isAudioMode) MaterialTheme.colorScheme.background else Color.Black,
+            contentColor = if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
+        ) {
+            NewPlayerUI(
+                viewModel = newPlayerViewModel,
+                lightColorScheme = CurioLightColorScheme,
+                darkColorScheme = playerDarkColorScheme,
+                typography = FrameDeckTypography,
+            )
+        }
+        return
+    }
+
+    val uriHandler = LocalUriHandler.current
+    var mentionsExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
-            contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
+            // Compact collapse header above embedded NewPlayerUI
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 760.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                IconButton(
+                    onClick = onCollapseToMini,
+                    modifier = Modifier.testTag("player_host_collapse_button"),
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("player_host_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                    Text(
-                        text = item.sourceName,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.action_collapse_player),
                     )
                 }
+                Text(
+                    text = item.sourceName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
-                // Artwork header (no parallel Media3 player surface)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!item.thumbnailUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = item.thumbnailUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+            // Genuine upstream TeamNewPipe NewPlayerUI embedded surface
+            val playerContainerModifier = if (uiMode == UIModeState.EMBEDDED_AUDIO) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 240.dp)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            }
+
+            Surface(
+                modifier = playerContainerModifier.testTag("newplayer_embedded_surface"),
+                color = if (isAudioMode) MaterialTheme.colorScheme.background else Color.Black,
+                contentColor = if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    NewPlayerUI(
+                        viewModel = newPlayerViewModel,
+                        lightColorScheme = CurioLightColorScheme,
+                        darkColorScheme = playerDarkColorScheme,
+                        typography = FrameDeckTypography,
                     )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(24.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(44.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.newplayer_pending_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
                 }
+            }
 
+            // Scrollable Curio details below the embedded player
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .widthIn(max = 760.dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // Honest inline error / recovery state (only when active)
+                    val errorMsg = playerState.errorMessage
+                    if (!errorMsg.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_error_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = errorMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Button(
+                                        onClick = { onRetryStream(false) },
+                                        modifier = Modifier.testTag("player_retry_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(stringResource(R.string.action_retry))
+                                    }
+                                    if (!playerState.usingMuxedFallback) {
+                                        OutlinedButton(
+                                            onClick = { onRetryStream(true) },
+                                            modifier = Modifier.testTag("player_muxed_fallback_button"),
+                                        ) {
+                                            Text(stringResource(R.string.action_try_mp4_fallback))
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { onOpenExternal(item) },
+                                    modifier = Modifier.testTag("player_host_open_external_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text(stringResource(R.string.action_open_external))
+                                }
+                            }
+                        }
+                    } else if (playerState.isRecovering) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = stringResource(R.string.newplayer_recovering_stream),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.headlineSmall,
@@ -228,8 +347,7 @@ fun NewPlayerHostScreen(
                                 },
                             )
                         }
-                        if (item.isAdaptiveStream) add("HLS/DASH")
-                        if (!offlineLocalPath.isNullOrBlank()) add(stringResource(R.string.downloads_status_completed))
+                        if (playerState.usingMuxedFallback) add("MP4 fallback")
                     }
                     Text(
                         text = metadataParts.joinToString(" • "),
@@ -237,21 +355,29 @@ fun NewPlayerHostScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    if (item.topicList.isNotEmpty()) {
+                    val chipLabels = buildList {
+                        item.areaName?.takeIf { it.isNotBlank() }?.let(::add)
+                        addAll(item.topicList)
+                    }.distinctBy { it.lowercase() }.take(10)
+                    if (chipLabels.isNotEmpty()) {
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            item.topicList.take(8).forEach { topic ->
+                            chipLabels.forEach { label ->
                                 AssistChip(
-                                    onClick = {},
-                                    enabled = false,
+                                    onClick = { onTopicClick(label) },
                                     label = {
                                         Text(
-                                            text = topic,
+                                            text = label,
                                             style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     },
+                                    modifier = Modifier.testTag(
+                                        "detail_chip_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}",
+                                    ),
                                 )
                             }
                         }
@@ -285,92 +411,6 @@ fun NewPlayerHostScreen(
                         }
                     }
 
-                    // Honest NewPlayer / NewPipeExtractor status notice
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.player_engine_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            when {
-                                isResolving -> Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        text = stringResource(R.string.newplayer_resolving_stream),
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                                resolution is StreamResolution.Playable -> {
-                                    val r = resolution as StreamResolution.Playable
-                                    Text(
-                                        text = if (r.isOffline) {
-                                            stringResource(R.string.player_offline_badge)
-                                        } else {
-                                            stringResource(R.string.newplayer_stream_ready)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                resolution is StreamResolution.ExternalOnly -> {
-                                    Text(
-                                        text = (resolution as StreamResolution.ExternalOnly).reason,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                resolution is StreamResolution.Unavailable -> {
-                                    Text(
-                                        text = (resolution as StreamResolution.Unavailable).reason,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                                resolution is StreamResolution.Restricted -> {
-                                    Text(
-                                        text = (resolution as StreamResolution.Restricted).reason,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Primary real action: open via system video handler / official app / browser
-                    val resolvedPlayable = resolution as? StreamResolution.Playable
-                    Button(
-                        onClick = {
-                            onOpenExternal(
-                                item,
-                                resolvedPlayable?.streamUrl,
-                                resolvedPlayable?.mimeType ?: item.mimeType,
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("player_host_open_external_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.action_open_external))
-                    }
-
                     // Like / Not interested row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -396,10 +436,7 @@ fun NewPlayerHostScreen(
                             )
                         }
                         OutlinedButton(
-                            onClick = {
-                                onDismiss(item)
-                                onBack()
-                            },
+                            onClick = { onDismiss(item) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("player_host_dismiss_button"),
@@ -464,9 +501,7 @@ fun NewPlayerHostScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val canAttemptDownload = item.capabilities.supportsDownload ||
-                            (resolvedPlayable != null && !resolvedPlayable.isOffline)
-                        if (canAttemptDownload) {
+                        if (item.capabilities.supportsDownload) {
                             OutlinedButton(
                                 onClick = { onDownload(item) },
                                 modifier = Modifier
@@ -483,24 +518,22 @@ fun NewPlayerHostScreen(
                             }
                         }
                         TextButton(
-                            onClick = {
-                                scope.launch {
-                                    isResolving = true
-                                    resolution = onResolveStream(item, true)
-                                    isResolving = false
-                                }
-                            },
+                            onClick = { onOpenExternal(item) },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("player_host_refresh_stream_button"),
+                                .testTag("player_host_secondary_external_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text(stringResource(R.string.action_refresh))
+                            Text(
+                                text = stringResource(R.string.action_open_external),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
@@ -513,7 +546,6 @@ fun NewPlayerHostScreen(
                         )
                     }
 
-                    // Collapsible Hacker News mentions
                     if (mentions.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Surface(
@@ -560,8 +592,8 @@ fun NewPlayerHostScreen(
                                         mentions.take(25).forEach { mention ->
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 val meta = buildList {
-                                                    mention.stance?.takeIf { it.isNotBlank() }?.let { add(it.replaceFirstChar(Char::uppercase)) }
-                                                    mention.author?.takeIf { it.isNotBlank() }?.let { add("by $it") }
+                                                    com.example.model.HackerTubeStances.displayLabel(mention.stance)?.let(::add)
+                                                    mention.author?.takeIf { it.isNotBlank() }?.let { add("@$it") }
                                                     Formatters.formatTimestamp(mention.mentionedAtEpochMs)?.let(::add)
                                                 }
                                                 if (meta.isNotEmpty()) {
@@ -571,8 +603,9 @@ fun NewPlayerHostScreen(
                                                         color = MaterialTheme.colorScheme.primary,
                                                     )
                                                 }
-                                                val body = mention.quote?.takeIf { it.isNotBlank() }
-                                                    ?: mention.commentText?.takeIf { it.isNotBlank() }
+                                                val body = (mention.commentText?.takeIf { it.isNotBlank() }
+                                                    ?: mention.quote?.takeIf { it.isNotBlank() })
+                                                    ?.let { com.example.model.HackerTubeStances.formatCommentText(it) }
                                                 if (!body.isNullOrBlank()) {
                                                     Text(
                                                         text = body,
@@ -605,7 +638,6 @@ fun NewPlayerHostScreen(
                         }
                     }
 
-                    // Related videos from HackerTube graph
                     if (relatedItems.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
@@ -698,6 +730,12 @@ fun NewPlayerHostScreen(
                             }
                         }
                     }
+
+                    Text(
+                        text = stringResource(R.string.player_engine_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }

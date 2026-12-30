@@ -1,16 +1,43 @@
 package com.example.data.remote
 
+import com.example.model.ExtractedStream
+import com.example.model.ResolvedStreamBundle
+import com.example.model.StreamBundle
 import com.example.model.StreamResolution
+import com.example.model.isAdaptiveStreamMedia
 
 /**
  * Replaceable extraction seam separating feed discovery from on-demand playback stream resolution.
- *
- * Designed so TeamNewPipe NewPipeExtractor (GPL-3.0-or-later) can be wired here once the pinned
- * upstream commit/SPDX audit is complete, without extracting streams during feed synchronization.
  */
 interface VideoStreamExtractor {
     fun supports(canonicalUrl: String): Boolean
     suspend fun extractStream(canonicalUrl: String): StreamResolution
+
+    suspend fun extractStreamBundle(canonicalUrl: String): ResolvedStreamBundle {
+        return when (val legacy = extractStream(canonicalUrl)) {
+            is StreamResolution.Playable -> {
+                val url = legacy.streamUrl
+                val mime = legacy.mimeType ?: "video/mp4"
+                val isDash = url.substringBefore('?').lowercase().endsWith(".mpd") || mime.contains("dash+xml", ignoreCase = true)
+                val isHls = url.substringBefore('?').lowercase().endsWith(".m3u8") || mime.contains("mpegurl", ignoreCase = true)
+                ResolvedStreamBundle.Success(
+                    StreamBundle(
+                        canonicalUrl = canonicalUrl,
+                        dashMpdUrl = if (isDash) url else null,
+                        hlsUrl = if (isHls) url else null,
+                        muxedStream = if (!isDash && !isHls && !isAdaptiveStreamMedia(url, mime)) {
+                            ExtractedStream(url = url, mimeType = mime)
+                        } else null,
+                        expiresAtEpochMs = legacy.expiresAtEpochMs,
+                        resolvedAtEpochMs = legacy.resolvedAtEpochMs,
+                    ),
+                )
+            }
+            is StreamResolution.ExternalOnly -> ResolvedStreamBundle.ExternalOnly(legacy.canonicalUrl, legacy.reason)
+            is StreamResolution.Restricted -> ResolvedStreamBundle.Restricted(legacy.canonicalUrl, legacy.reason)
+            is StreamResolution.Unavailable -> ResolvedStreamBundle.Unavailable(legacy.reason)
+        }
+    }
 }
 
 /**
