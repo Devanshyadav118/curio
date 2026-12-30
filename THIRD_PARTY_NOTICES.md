@@ -1,0 +1,47 @@
+# Third-Party Notices
+
+Curio incorporates or bundles the third-party software and typeface assets listed below. Full licence texts and copyright notices must accompany redistributed builds in compliance with each applicable licence.
+
+## Active Software Dependencies
+
+| Component | Artifact | Version | SPDX Licence | Copyright Holder / Project |
+|---|---|---|---|---|
+| AndroidX Core / Activity / Lifecycle | `androidx.core`, `activity`, `lifecycle` | `1.18.0` / `1.10.1` / `2.8.7` | `Apache-2.0` | The Android Open Source Project |
+| Jetpack Compose & Material 3 | `androidx.compose:compose-bom` | `2026.06.01` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX Room | `androidx.room:*` | `2.7.0` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX DataStore | `androidx.datastore:datastore-preferences` | `1.1.7` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX WorkManager | `androidx.work:work-runtime-ktx` | `2.10.0` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX Media3 (`exoplayer`, `hls`, `dash`, `datasource-okhttp`) | `androidx.media3:*` | `1.11.2` | `Apache-2.0` | The Android Open Source Project |
+| Dagger Hilt | `com.google.dagger:hilt-android`, `hilt-compiler` | `2.61` | `Apache-2.0` | Google LLC |
+| Kotlin & Coroutines | `org.jetbrains.kotlin*`, `kotlinx-coroutines-*` | `2.4.21` / `1.10.2` | `Apache-2.0` | JetBrains s.r.o. |
+| OkHttp | `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | Block, Inc. / Square, Inc. |
+| Coil | `io.coil-kt:coil-compose` | `2.7.0` | `Apache-2.0` | Coil Contributors |
+
+## Test-Only Dependencies
+
+| Component | Version | SPDX Licence | Copyright Holder / Project |
+|---|---|---|---|
+| JUnit 4 | `4.13.2` | `EPL-1.0` | JUnit Team |
+| Robolectric | `4.16.1` | `MIT` | Robolectric Contributors |
+| AndroidX Test & Espresso | `1.3.0` / `1.6.1` / `1.6.2` / `3.7.0` | `Apache-2.0` | The Android Open Source Project |
+
+## Bundled Font Assets
+
+| Typeface | Asset Path | SPDX Licence | Copyright Holder / Designer |
+|---|---|---|---|
+| Space Grotesk | `app/src/main/res/font/space_grotesk.ttf` | `OFL-1.1` | Florian Karsten (derived from Colophon Foundry's Space Mono) |
+| Inter | `app/src/main/res/font/inter.ttf` | `OFL-1.1` | Rasmus Andersson |
+| JetBrains Mono | `app/src/main/res/font/jetbrains_mono.ttf` | `OFL-1.1` | JetBrains s.r.o. (Philipp Nurullin & Konstantin Bulenkov) |
+
+## Planned / Not Yet Bundled
+
+| Component | Official Upstream | SPDX Licence | Status |
+|---|---|---|---|
+| **TeamNewPipe NewPlayer** | `https://codeberg.org/TeamNewPipe/NewPlayer` | `GPL-3.0-or-later` *(verify exact SPDX on pinned Codeberg commit before vendoring)* | Not yet bundled; opt-in composite-build hook configured via `-Pcurio.newplayer.dir` |
+
+## Redistribution Obligations
+
+- **Apache License 2.0 (`Apache-2.0`):** Retain copyright notices, include a copy of the Apache-2.0 licence text, preserve any upstream `NOTICE` files, and clearly state modifications made to upstream files.
+- **SIL Open Font License 1.1 (`OFL-1.1`):** Font files may be bundled inside software, must not be sold standalone, and must preserve copyright and OFL-1.1 licence notices (respecting any Reserved Font Names on modified fonts).
+- **Eclipse Public License 1.0 (`EPL-1.0`) / MIT License (`MIT`):** Test-only dependencies; not packaged in release APKs.
+- **GNU GPL v3 (`GPL-3.0-or-later` / `GPL-3.0-only`):** Not yet bundled. Once TeamNewPipe NewPlayer is integrated, every redistributed build must include the full matching GPLv3 licence text, preserved copyright headers, exact pinned upstream commit/build instructions, and complete corresponding source code.

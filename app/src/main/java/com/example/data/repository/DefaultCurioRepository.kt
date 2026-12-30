@@ -1,0 +1,463 @@
+package com.example.data.repository
+
+import android.content.Context
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.example.data.download.AdaptiveDownloadScheduler
+import com.example.data.download.DownloadRouting
+import com.example.data.download.MediaDownloadWorker
+import com.example.data.local.ContentDao
+import com.example.data.local.DownloadDao
+import com.example.data.local.FeedSourceDao
+import com.example.data.local.PlaylistDao
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistItemCrossRef
+import com.example.data.local.PreferencesRepository
+import com.example.data.local.toDomain
+import com.example.data.local.toEntity
+import com.example.data.remote.ContentSource
+import com.example.data.remote.MediaProbeResult
+import com.example.data.remote.MediaProbeService
+import com.example.data.remote.RssFeedSource
+import com.example.data.remote.ShareLinkResolver
+import com.example.model.ContentItem
+import com.example.model.ContentSourceType
+import com.example.model.ContentType
+import com.example.model.CurioPreferences
+import com.example.model.DownloadKind
+import com.example.model.DownloadStatus
+import com.example.model.DownloadTask
+import com.example.model.FeedSource
+import com.example.model.Playlist
+import com.example.model.StreamResolution
+import com.example.model.ThemePreference
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
+import java.util.UUID
+
+class DefaultCurioRepository(
+    private val context: Context,
+    private val contentDao: ContentDao,
+    private val feedSourceDao: FeedSourceDao,
+    private val playlistDao: PlaylistDao,
+    private val downloadDao: DownloadDao,
+    private val preferencesRepository: PreferencesRepository,
+    private val probeService: MediaProbeService,
+    private val rssFeedSource: ContentSource,
+    private val hackerTubeSource: ContentSource,
+    private val shareLinkResolver: ShareLinkResolver,
+    private val adaptiveDownloadScheduler: AdaptiveDownloadScheduler,
+) : CurioRepository {
+
+    private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
+
+    override val allItems: Flow<List<ContentItem>> =
+        contentDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    override val feedSources: Flow<List<FeedSource>> =
+        feedSourceDao.observeAllFeeds().map { list -> list.map { it.toDomain() } }
+
+    override val playlists: Flow<List<Playlist>> =
+        combine(
+            playlistDao.observePlaylists(),
+            playlistDao.observeAllCrossRefs(),
+        ) { playlistEntities, refs ->
+            val counts = refs.groupingBy { it.playlistId }.eachCount()
+            playlistEntities.map { it.toDomain(counts[it.id] ?: 0) }
+        }
+
+    override val playlistItemMap: Flow<Map<String, Set<String>>> =
+        playlistDao.observeAllCrossRefs().map { refs ->
+            refs.groupBy({ it.playlistId }, { it.contentId }).mapValues { it.value.toSet() }
+        }
+
+    override val downloads: Flow<List<DownloadTask>> =
+        downloadDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    override val preferences: Flow<CurioPreferences> = preferencesRepository.preferences
+
+    override suspend fun getItemById(id: String): ContentItem? = contentDao.getById(id)?.toDomain()
+
+    override suspend fun saveItem(item: ContentItem) {
+        val existing = contentDao.getById(item.id)?.toDomain()
+        val merged = if (existing != null) {
+            item.copy(
+                lastPositionMs = maxOf(item.lastPositionMs, existing.lastPositionMs),
+                lastPlayedAtEpochMs = existing.lastPlayedAtEpochMs ?: item.lastPlayedAtEpochMs,
+                playCount = maxOf(existing.playCount, item.playCount),
+                isFavorite = existing.isFavorite || item.isFavorite,
+                inWatchLater = existing.inWatchLater || item.inWatchLater,
+                isCompleted = existing.isCompleted || item.isCompleted,
+                isInboxItem = existing.isInboxItem || item.isInboxItem,
+                userNote = item.userNote ?: existing.userNote,
+            )
+        } else {
+            item
+        }
+        contentDao.upsert(merged.toEntity())
+    }
+
+    override suspend fun setFavorite(id: String, favorite: Boolean) =
+        contentDao.updateFavorite(id, favorite)
+
+    override suspend fun setWatchLater(id: String, watchLater: Boolean) =
+        contentDao.updateWatchLater(id, watchLater)
+
+    override suspend fun setCompleted(id: String, completed: Boolean) =
+        contentDao.updateCompleted(id, completed)
+
+    override suspend fun dismissFromInbox(id: String) =
+        contentDao.updateInbox(id, false)
+
+    override suspend fun updateNote(id: String, note: String?) =
+        contentDao.updateNote(id, note?.trim()?.takeIf { it.isNotEmpty() })
+
+    override suspend fun deleteItem(id: String) = contentDao.deleteById(id)
+
+    override suspend fun recordPlayStart(id: String) =
+        contentDao.recordPlay(id, System.currentTimeMillis())
+
+    override suspend fun savePlaybackProgress(id: String, positionMs: Long, durationMs: Long?) {
+        contentDao.updateProgress(
+            id = id,
+            positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = durationMs?.takeIf { it > 0L },
+            playedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    override suspend fun clearHistory() = contentDao.clearHistory()
+
+    override suspend fun probeStreamUrl(url: String): Result<MediaProbeResult> =
+        probeService.probe(url)
+
+    override suspend fun resolvePlayableStream(
+        item: ContentItem,
+        forceRefresh: Boolean,
+    ): StreamResolution {
+        // Offline local device files or completed progressive downloads never need network refresh
+        if (item.sourceType == ContentSourceType.LOCAL && !item.streamUrl.isNullOrBlank()) {
+            return StreamResolution.Playable(
+                streamUrl = item.streamUrl,
+                mimeType = item.mimeType,
+                isOffline = true,
+            )
+        }
+        val completedDownload = downloadDao.getByContentId(item.id)
+            ?.takeIf { it.status == DownloadStatus.COMPLETED.storageKey }
+        if (completedDownload != null) {
+            if (DownloadKind.fromStorageKey(completedDownload.downloadKind) == DownloadKind.ADAPTIVE_MEDIA3) {
+                return StreamResolution.Playable(
+                    streamUrl = completedDownload.streamUrl,
+                    mimeType = completedDownload.mimeType ?: item.mimeType,
+                    isOffline = true,
+                )
+            }
+            val offlineFile = completedDownload.localFilePath
+                ?.takeIf { it.isNotBlank() && File(it).exists() }
+            if (offlineFile != null) {
+                return StreamResolution.Playable(
+                    streamUrl = offlineFile,
+                    mimeType = completedDownload.mimeType ?: item.mimeType,
+                    isOffline = true,
+                )
+            }
+        }
+
+        val feedUrl = feedSourceDao.getById(item.sourceId)?.feedUrl
+        val resolution = when (item.sourceType) {
+            ContentSourceType.RSS -> rssFeedSource.resolvePlayableStream(item, feedUrl, forceRefresh)
+            ContentSourceType.HACKERTUBE -> hackerTubeSource.resolvePlayableStream(item, feedUrl, forceRefresh)
+            ContentSourceType.DIRECT_URL -> {
+                val url = item.streamUrl
+                if (!url.isNullOrBlank() && (!forceRefresh || probeService.probe(url).getOrNull()?.isSuccessful == true)) {
+                    StreamResolution.Playable(
+                        streamUrl = url,
+                        mimeType = item.mimeType,
+                        resolvedAtEpochMs = System.currentTimeMillis(),
+                    )
+                } else {
+                    StreamResolution.Unavailable("Direct stream URL could not be reached or refreshed.")
+                }
+            }
+            ContentSourceType.YOUTUBE_LINK -> StreamResolution.ExternalOnly(
+                canonicalUrl = item.canonicalUrl,
+                reason = "YouTube links open in the official app or browser.",
+            )
+            ContentSourceType.SHARED_LINK -> {
+                val url = item.streamUrl
+                if (!url.isNullOrBlank()) {
+                    StreamResolution.Playable(
+                        streamUrl = url,
+                        mimeType = item.mimeType,
+                        resolvedAtEpochMs = System.currentTimeMillis(),
+                    )
+                } else {
+                    StreamResolution.ExternalOnly(
+                        canonicalUrl = item.canonicalUrl,
+                        reason = "Shared link does not expose a direct playable media stream.",
+                    )
+                }
+            }
+            ContentSourceType.LOCAL -> StreamResolution.Unavailable("Local video URI is missing.")
+        }
+
+        if (resolution is StreamResolution.Playable && !resolution.isOffline) {
+            contentDao.updateResolvedStream(
+                id = item.id,
+                streamUrl = resolution.streamUrl,
+                mimeType = resolution.mimeType,
+                resolvedAtEpochMs = resolution.resolvedAtEpochMs,
+                expiresAtEpochMs = resolution.expiresAtEpochMs,
+            )
+        }
+        return resolution
+    }
+
+    override suspend fun addDirectStream(
+        url: String,
+        customTitle: String?,
+        customCreator: String?,
+        category: String,
+    ): Result<ContentItem> {
+        val probe = probeService.probe(url).getOrElse { return Result.failure(it) }
+        if (!probe.isSuccessful) {
+            return Result.failure(IllegalStateException("Server responded with HTTP ${probe.httpStatusCode}."))
+        }
+        val httpUrl = probe.resolvedUrl.toHttpUrlOrNull()
+        val inferredTitle = httpUrl?.pathSegments
+            ?.lastOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.substringBeforeLast('.')
+            ?.replace('_', ' ')
+            ?.replace('-', ' ')
+            ?.replaceFirstChar { it.uppercase() }
+            ?: "Stream Video"
+        val isAudio = probe.mimeType?.startsWith("audio/") == true
+        val item = ContentItem(
+            id = RssFeedSource.stableId(probe.resolvedUrl),
+            title = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: inferredTitle,
+            creator = customCreator?.trim()?.takeIf { it.isNotEmpty() } ?: (httpUrl?.host ?: "Direct Stream"),
+            sourceId = "direct_url",
+            sourceName = httpUrl?.host ?: "Direct",
+            sourceType = ContentSourceType.DIRECT_URL,
+            contentType = if (isAudio) ContentType.AUDIO else ContentType.VIDEO,
+            canonicalUrl = probe.resolvedUrl,
+            streamUrl = probe.resolvedUrl,
+            category = category,
+            mimeType = probe.mimeType,
+            contentLengthBytes = probe.contentLengthBytes,
+            savedAtEpochMs = System.currentTimeMillis(),
+        )
+        saveItem(item)
+        return Result.success(item)
+    }
+
+    override suspend fun addLocalVideo(
+        uriString: String,
+        displayName: String,
+        mimeType: String?,
+        sizeBytes: Long?,
+    ): ContentItem {
+        val cleanTitle = displayName.substringBeforeLast('.').ifBlank { "Device Video" }
+        val item = ContentItem(
+            id = RssFeedSource.stableId(uriString),
+            title = cleanTitle,
+            creator = "Device",
+            sourceId = "local",
+            sourceName = "Local",
+            sourceType = ContentSourceType.LOCAL,
+            contentType = ContentType.VIDEO,
+            canonicalUrl = uriString,
+            streamUrl = uriString,
+            mimeType = mimeType,
+            contentLengthBytes = sizeBytes?.takeIf { it > 0L },
+            savedAtEpochMs = System.currentTimeMillis(),
+        )
+        saveItem(item)
+        return item
+    }
+
+    override suspend fun captureSharedText(sharedText: String): Result<ContentItem> {
+        val resolved = shareLinkResolver.resolveSharedText(sharedText)
+            .getOrElse { return Result.failure(it) }
+        saveItem(resolved)
+        return Result.success(resolved)
+    }
+
+    override suspend fun addFeedSource(
+        name: String,
+        feedUrl: String,
+        sourceType: ContentSourceType,
+        category: String,
+    ): Result<FeedSource> {
+        val parsed = feedUrl.trim().toHttpUrlOrNull()
+            ?: return Result.failure(IllegalArgumentException("Enter a valid http:// or https:// URL."))
+        val feed = FeedSource(
+            id = RssFeedSource.stableId(parsed.toString()),
+            name = name.trim().ifBlank { parsed.host },
+            feedUrl = parsed.toString(),
+            sourceType = sourceType,
+            defaultCategory = category,
+            addedAtEpochMs = System.currentTimeMillis(),
+        )
+        feedSourceDao.upsertFeed(feed.toEntity())
+        return Result.success(feed)
+    }
+
+    override suspend fun removeFeedSource(feedId: String) =
+        feedSourceDao.deleteFeedById(feedId)
+
+    override suspend fun syncFeed(feed: FeedSource): Result<List<ContentItem>> {
+        val adapter = when (feed.sourceType) {
+            ContentSourceType.HACKERTUBE -> hackerTubeSource
+            else -> rssFeedSource
+        }
+        val result = adapter.fetchItems(
+            input = feed.feedUrl,
+            sourceId = feed.id,
+            sourceLabel = feed.name,
+            defaultCategory = feed.defaultCategory,
+        )
+        result.onSuccess { items ->
+            contentDao.insertAllIgnore(items.map { it.toEntity() })
+            feedSourceDao.updateSyncMetadata(
+                feedId = feed.id,
+                syncedAtEpochMs = System.currentTimeMillis(),
+                itemCount = items.size,
+            )
+        }
+        return result
+    }
+
+    override suspend fun createPlaylist(name: String, description: String?) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        playlistDao.upsertPlaylist(
+            PlaylistEntity(
+                id = UUID.randomUUID().toString(),
+                name = trimmed,
+                description = description?.trim()?.takeIf { it.isNotEmpty() },
+                createdAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    override suspend fun deletePlaylist(playlistId: String) {
+        playlistDao.clearPlaylistItems(playlistId)
+        playlistDao.deletePlaylist(playlistId)
+    }
+
+    override suspend fun addItemToPlaylist(playlistId: String, contentId: String) {
+        playlistDao.addItemToPlaylist(
+            PlaylistItemCrossRef(
+                playlistId = playlistId,
+                contentId = contentId,
+                addedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    override suspend fun removeItemFromPlaylist(playlistId: String, contentId: String) =
+        playlistDao.removeItemFromPlaylist(playlistId, contentId)
+
+    override suspend fun enqueueDownload(item: ContentItem): Result<Unit> {
+        val resolution = resolvePlayableStream(item, forceRefresh = item.isStreamExpired())
+        val streamUrl = when (resolution) {
+            is StreamResolution.Playable -> resolution.streamUrl
+            is StreamResolution.ExternalOnly -> return Result.failure(
+                IllegalStateException("This source does not permit direct offline downloads."),
+            )
+            is StreamResolution.Unavailable -> return Result.failure(
+                IllegalStateException(resolution.reason),
+            )
+        }
+        val resolvedMime = (resolution as? StreamResolution.Playable)?.mimeType ?: item.mimeType
+        if (!item.capabilities.supportsDownload || streamUrl.isBlank()) {
+            return Result.failure(
+                IllegalStateException("This source does not permit direct offline downloads."),
+            )
+        }
+        val kind = DownloadRouting.chooseDownloadKind(streamUrl, resolvedMime)
+        val now = System.currentTimeMillis()
+        val existing = downloadDao.getByContentId(item.id)
+        val task = DownloadTask(
+            contentId = item.id,
+            title = item.title,
+            sourceName = item.sourceName,
+            streamUrl = streamUrl,
+            mimeType = resolvedMime,
+            localFilePath = if (kind == DownloadKind.PROGRESSIVE_HTTP) existing?.localFilePath else null,
+            bytesDownloaded = existing?.bytesDownloaded ?: 0L,
+            totalBytes = item.contentLengthBytes ?: existing?.totalBytes,
+            status = DownloadStatus.QUEUED,
+            errorMessage = null,
+            createdAtEpochMs = existing?.createdAtEpochMs ?: now,
+            updatedAtEpochMs = now,
+            downloadKind = kind,
+            progressPercent = existing?.progressPercent,
+        )
+        downloadDao.upsert(task.toEntity())
+        if (kind == DownloadKind.ADAPTIVE_MEDIA3) {
+            adaptiveDownloadScheduler.enqueue(item.id, streamUrl, resolvedMime)
+        } else {
+            val request = OneTimeWorkRequestBuilder<MediaDownloadWorker>()
+                .setInputData(workDataOf(MediaDownloadWorker.KEY_CONTENT_ID to item.id))
+                .build()
+            workManager.enqueueUniqueWork(
+                MediaDownloadWorker.workNameFor(item.id),
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun pauseDownload(contentId: String) {
+        val existing = downloadDao.getByContentId(contentId) ?: return
+        if (DownloadKind.fromStorageKey(existing.downloadKind) == DownloadKind.ADAPTIVE_MEDIA3) {
+            adaptiveDownloadScheduler.pause(contentId)
+        } else {
+            workManager.cancelUniqueWork(MediaDownloadWorker.workNameFor(contentId))
+        }
+        downloadDao.updateStatus(
+            contentId = contentId,
+            status = DownloadStatus.PAUSED.storageKey,
+            bytesDownloaded = existing.bytesDownloaded,
+            totalBytes = existing.totalBytes,
+            localFilePath = existing.localFilePath,
+            errorMessage = null,
+            updatedAt = System.currentTimeMillis(),
+            progressPercent = existing.progressPercent,
+        )
+    }
+
+    override suspend fun deleteDownload(contentId: String) {
+        val existing = downloadDao.getByContentId(contentId)
+        if (existing != null && DownloadKind.fromStorageKey(existing.downloadKind) == DownloadKind.ADAPTIVE_MEDIA3) {
+            adaptiveDownloadScheduler.remove(contentId)
+        } else {
+            workManager.cancelUniqueWork(MediaDownloadWorker.workNameFor(contentId))
+            if (!existing?.localFilePath.isNullOrBlank()) {
+                try {
+                    File(existing!!.localFilePath!!).delete()
+                } catch (_: Exception) {
+                    // Ignore if already removed
+                }
+            }
+        }
+        downloadDao.deleteByContentId(contentId)
+    }
+
+    override suspend fun setThemePreference(pref: ThemePreference) = preferencesRepository.setTheme(pref)
+    override suspend fun setDefaultSpeed(speed: Float) = preferencesRepository.setDefaultSpeed(speed)
+    override suspend fun setAutoplayNext(enabled: Boolean) = preferencesRepository.setAutoplayNext(enabled)
+    override suspend fun setHideShortForm(enabled: Boolean) = preferencesRepository.setHideShortForm(enabled)
+    override suspend fun setGesturesEnabled(enabled: Boolean) = preferencesRepository.setGesturesEnabled(enabled)
+    override suspend fun setDefaultSessionMinutes(minutes: Int) = preferencesRepository.setDefaultSessionMinutes(minutes)
+}

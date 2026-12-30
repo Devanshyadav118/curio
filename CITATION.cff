@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+title: "Curio"
+message: "If you reference Curio in documentation, research, or derivative open-source work, please cite it using this metadata."
+type: software
+authors:
+  - alias: "Devanshyadav118"
+repository-code: "https://github.com/Devanshyadav118/curio"
+abstract: "An independent, local-first Android application for intentional media discovery and consumption with finite feeds, user-controlled sources, bounded Intentional Sessions, Share Intent Inbox, and on-demand stream resolution."
+keywords:
+  - android
+  - kotlin
+  - jetpack-compose
+  - intentional-tech
+  - rss
+  - open-source
+# Final SPDX `license:` intentionally omitted until TeamNewPipe/NewPlayer Codeberg HEAD SPDX verification is completed (see LICENSE_AUDIT.md).

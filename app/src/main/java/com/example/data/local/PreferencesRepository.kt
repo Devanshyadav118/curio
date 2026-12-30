@@ -1,0 +1,63 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.CurioPreferences
+import com.example.model.ThemePreference
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.curioDataStore: DataStore<Preferences> by preferencesDataStore(name = "curio_prefs")
+
+class PreferencesRepository(private val context: Context) {
+    private object Keys {
+        val THEME = stringPreferencesKey("theme_preference")
+        val DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
+        val AUTOPLAY_NEXT = booleanPreferencesKey("autoplay_next")
+        val HIDE_SHORT_FORM = booleanPreferencesKey("hide_short_form")
+        val GESTURES_ENABLED = booleanPreferencesKey("gestures_enabled")
+        val DEFAULT_SESSION_MINUTES = intPreferencesKey("default_session_minutes")
+    }
+
+    val preferences: Flow<CurioPreferences> = context.curioDataStore.data.map { prefs ->
+        CurioPreferences(
+            themePreference = ThemePreference.fromStorageKey(prefs[Keys.THEME]),
+            defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
+            autoplayNext = prefs[Keys.AUTOPLAY_NEXT] ?: false,
+            hideShortForm = prefs[Keys.HIDE_SHORT_FORM] ?: true,
+            gesturesEnabled = prefs[Keys.GESTURES_ENABLED] ?: true,
+            defaultSessionMinutes = prefs[Keys.DEFAULT_SESSION_MINUTES] ?: 20,
+        )
+    }
+
+    suspend fun setTheme(theme: ThemePreference) {
+        context.curioDataStore.edit { it[Keys.THEME] = theme.storageKey }
+    }
+
+    suspend fun setDefaultSpeed(speed: Float) {
+        context.curioDataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
+    }
+
+    suspend fun setAutoplayNext(enabled: Boolean) {
+        context.curioDataStore.edit { it[Keys.AUTOPLAY_NEXT] = enabled }
+    }
+
+    suspend fun setHideShortForm(enabled: Boolean) {
+        context.curioDataStore.edit { it[Keys.HIDE_SHORT_FORM] = enabled }
+    }
+
+    suspend fun setGesturesEnabled(enabled: Boolean) {
+        context.curioDataStore.edit { it[Keys.GESTURES_ENABLED] = enabled }
+    }
+
+    suspend fun setDefaultSessionMinutes(minutes: Int) {
+        context.curioDataStore.edit { it[Keys.DEFAULT_SESSION_MINUTES] = minutes }
+    }
+}
