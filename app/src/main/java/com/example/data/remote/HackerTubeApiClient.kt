@@ -7,7 +7,13 @@ import com.example.model.ContentItem
 import com.example.model.ContentSourceType
 import com.example.model.ContentType
 import com.example.model.CurioCategories
+import com.example.model.HackerTubeFilterState
+import com.example.model.HackerTubePlaylistDetail
+import com.example.model.HackerTubePlaylistItem
+import com.example.model.HackerTubePlaylistSummary
+import com.example.model.HackerTubeStats
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -15,17 +21,31 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketException
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
 data class HackerTubeFeedPage(
     val items: List<ContentItem>,
     val hasMore: Boolean = false,
     val nextCursor: String? = null,
+    val weak: Boolean = false,
+    val categoryIdsByItemId: Map<String, List<String>> = emptyMap(),
+)
+
+data class ParsedHackerTubeVideo(
+    val item: ContentItem,
+    val categoryIds: List<String> = emptyList(),
+    val relatedEdges: List<HackerTubeRelatedEntity> = emptyList(),
 )
 
 data class HackerTubeVideoDetailPayload(
     val item: ContentItem?,
+    val categoryIds: List<String> = emptyList(),
     val mentions: List<HackerTubeMentionEntity>,
     val related: List<HackerTubeRelatedEntity>,
 )
@@ -36,11 +56,18 @@ data class HackerTubeRateLimitException(
 ) : IOException(message)
 
 /**
- * Client for HackerTube's live JSON endpoints (`/api/feed`, `/api/list`, `/api/browse`,
- * `/api/search`, `/api/video`, `/api/related`, `/api/playlists`, `/api/playlist`).
+ * Client for HackerTube's live JSON endpoints matching `https://hackertube.org`:
+ * - `/api/feed?like=&dislike=&seen=&seed=&offset=&n=`
+ * - `/api/list?cat=&area=&date=&type=&dur=&gems=&evergreen=&sort=&offset=&n=`
+ * - `/api/browse` (16 areas, 150 categories with counts)
+ * - `/api/search?q=&date=&type=&dur=&gems=&evergreen=&sort=`
+ * - `/api/video?vid=` (video + `comments[]`)
+ * - `/api/related?vid=&n=20`
+ * - `/api/playlists` & `/api/playlist?slug=`
+ * - `/api/stats`
  *
- * Uses adaptive schema parsing so minor upstream payload differences never crash Curio,
- * and never fabricates missing durations, view counts, or scores.
+ * Also parses the official `hackertube-data.zip` JSON/JSONL schema cleanly without fabricating
+ * missing durations, view counts, or scores.
  */
 class HackerTubeApiClient(
     baseClient: OkHttpClient,
@@ -52,31 +79,31 @@ class HackerTubeApiClient(
         .build()
 
     suspend fun fetchFeed(
-        limit: Int = 50,
+        limit: Int = 36,
         offset: Int = 0,
         likedIds: List<String> = emptyList(),
         watchedIds: List<String> = emptyList(),
         dismissedIds: List<String> = emptyList(),
-        topic: String? = null,
+        seed: Int? = null,
     ): Result<HackerTubeFeedPage> = withContext(Dispatchers.IO) {
         val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
         val url = base.newBuilder()
             .addPathSegments("api/feed")
-            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("n", limit.toString())
             .addQueryParameter("offset", offset.toString())
             .apply {
-                if (!topic.isNullOrBlank() && topic != CurioCategories.FOR_YOU) {
-                    addQueryParameter("topic", topic)
-                }
                 if (likedIds.isNotEmpty()) {
-                    addQueryParameter("liked", likedIds.take(40).joinToString(","))
-                }
-                if (watchedIds.isNotEmpty()) {
-                    addQueryParameter("watched", watchedIds.take(40).joinToString(","))
+                    addQueryParameter("like", likedIds.take(40).joinToString(","))
                 }
                 if (dismissedIds.isNotEmpty()) {
-                    addQueryParameter("dismissed", dismissedIds.take(40).joinToString(","))
+                    addQueryParameter("dislike", dismissedIds.take(40).joinToString(","))
+                }
+                if (watchedIds.isNotEmpty()) {
+                    addQueryParameter("seen", watchedIds.take(40).joinToString(","))
+                }
+                if (seed != null) {
+                    addQueryParameter("seed", seed.toString())
                 }
             }
             .build()
@@ -91,22 +118,22 @@ class HackerTubeApiClient(
     }
 
     suspend fun fetchList(
-        sort: String = "recent",
-        topic: String? = null,
-        limit: Int = 50,
+        catId: String? = null,
+        areaId: String? = null,
+        filters: HackerTubeFilterState = HackerTubeFilterState(),
+        limit: Int = 36,
         offset: Int = 0,
     ): Result<HackerTubeFeedPage> = withContext(Dispatchers.IO) {
         val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
         val url = base.newBuilder()
             .addPathSegments("api/list")
-            .addQueryParameter("sort", sort)
-            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("n", limit.toString())
             .addQueryParameter("offset", offset.toString())
             .apply {
-                if (!topic.isNullOrBlank()) {
-                    addQueryParameter("topic", topic)
-                }
+                if (!catId.isNullOrBlank()) addQueryParameter("cat", catId)
+                if (!areaId.isNullOrBlank()) addQueryParameter("area", areaId)
+                appendFilterParams(filters)
             }
             .build()
 
@@ -114,8 +141,7 @@ class HackerTubeApiClient(
             parseFeedPage(
                 raw = raw,
                 sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
-                defaultLongForm = sort.equals("longs", ignoreCase = true) ||
-                    sort.equals("long", ignoreCase = true),
+                defaultLongForm = filters.duration.equals("xlong", ignoreCase = true),
             )
         }
     }
@@ -129,7 +155,10 @@ class HackerTubeApiClient(
         }
     }
 
-    suspend fun search(query: String, limit: Int = 50): Result<HackerTubeFeedPage> = withContext(Dispatchers.IO) {
+    suspend fun search(
+        query: String,
+        filters: HackerTubeFilterState = HackerTubeFilterState(),
+    ): Result<HackerTubeFeedPage> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(HackerTubeFeedPage(emptyList()))
         val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
@@ -137,10 +166,14 @@ class HackerTubeApiClient(
         val url = base.newBuilder()
             .addPathSegments("api/search")
             .addQueryParameter("q", trimmed)
-            .addQueryParameter("limit", limit.toString())
+            .apply { appendFilterParams(filters) }
             .build()
         executeJson(url.toString()).mapCatching { raw ->
-            parseFeedPage(raw, BuiltInSources.HACKERTUBE_SOURCE_ID, defaultLongForm = false)
+            parseFeedPage(
+                raw = raw,
+                sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
+                defaultLongForm = filters.duration.equals("xlong", ignoreCase = true),
+            )
         }
     }
 
@@ -149,18 +182,22 @@ class HackerTubeApiClient(
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
         val url = base.newBuilder()
             .addPathSegments("api/video")
-            .addQueryParameter("id", videoId)
+            .addQueryParameter("vid", videoId)
             .build()
         executeJson(url.toString()).mapCatching { raw ->
             val obj = JSONObject(raw)
             val videoObj = obj.optJSONObject("video") ?: obj
-            val item = parseVideoObject(
+            val parsed = parseVideoWithMetadata(
                 obj = videoObj,
                 sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
                 nowEpochMs = System.currentTimeMillis(),
                 defaultLongForm = false,
             )
-            val mentionsArr = obj.optJSONArray("mentions") ?: videoObj.optJSONArray("mentions")
+            // Live API uses "comments"; dataset exports & legacy payloads may use "mentions"
+            val mentionsArr = obj.optJSONArray("comments")
+                ?: obj.optJSONArray("mentions")
+                ?: videoObj.optJSONArray("comments")
+                ?: videoObj.optJSONArray("mentions")
             val mentions = mutableListOf<HackerTubeMentionEntity>()
             if (mentionsArr != null) {
                 for (i in 0 until mentionsArr.length()) {
@@ -169,67 +206,125 @@ class HackerTubeApiClient(
                 }
             }
             val relatedArr = obj.optJSONArray("related") ?: videoObj.optJSONArray("related")
-            val related = parseRelatedArray(videoId, relatedArr)
-            HackerTubeVideoDetailPayload(item = item, mentions = mentions, related = related)
+            val related = parseRelatedArray(videoId, relatedArr).ifEmpty { parsed?.relatedEdges.orEmpty() }
+            HackerTubeVideoDetailPayload(
+                item = parsed?.item,
+                categoryIds = parsed?.categoryIds.orEmpty(),
+                mentions = mentions,
+                related = related,
+            )
         }
     }
 
-    suspend fun fetchRelated(videoId: String): Result<Pair<List<ContentItem>, List<HackerTubeRelatedEntity>>> =
-        withContext(Dispatchers.IO) {
-            val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
-                ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
-            val url = base.newBuilder()
-                .addPathSegments("api/related")
-                .addQueryParameter("id", videoId)
-                .build()
-            executeJson(url.toString()).mapCatching { raw ->
-                val page = parseFeedPage(raw, BuiltInSources.HACKERTUBE_SOURCE_ID, defaultLongForm = false)
-                val edges = page.items.mapIndexedNotNull { idx, item ->
-                    val target = item.resolverKey ?: item.id
-                    if (target == videoId) null else HackerTubeRelatedEntity(
-                        videoId = videoId,
-                        relatedVideoId = target,
-                        score = item.recommendationScore,
-                        rankOrder = idx,
-                    )
-                }
-                page.items to edges
+    suspend fun fetchRelated(
+        videoId: String,
+        limit: Int = 20,
+    ): Result<Pair<List<ContentItem>, List<HackerTubeRelatedEntity>>> = withContext(Dispatchers.IO) {
+        val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
+        val url = base.newBuilder()
+            .addPathSegments("api/related")
+            .addQueryParameter("vid", videoId)
+            .addQueryParameter("n", limit.toString())
+            .build()
+        executeJson(url.toString()).mapCatching { raw ->
+            val page = parseFeedPage(raw, BuiltInSources.HACKERTUBE_SOURCE_ID, defaultLongForm = false)
+            val edges = page.items.mapIndexedNotNull { idx, item ->
+                val target = item.resolverKey ?: item.id
+                if (target == videoId) null else HackerTubeRelatedEntity(
+                    videoId = videoId,
+                    relatedVideoId = target,
+                    score = item.recommendationScore,
+                    rankOrder = idx,
+                )
             }
+            page.items to edges
         }
+    }
 
-    private fun executeJson(url: String): Result<String> {
-        return try {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .header("User-Agent", "CurioAndroid/1.0 (+https://github.com/Devanshyadav118/curio)")
-                .build()
-            client.newCall(request).execute().use { response ->
-                when (response.code) {
-                    429 -> {
-                        val retryAfter = response.header("Retry-After")?.toLongOrNull()
-                        Result.failure(
-                            HackerTubeRateLimitException(
-                                retryAfterSeconds = retryAfter,
-                                message = "HackerTube API rate-limited (HTTP 429). Retry shortly or use cached catalogue.",
-                            ),
-                        )
-                    }
-                    in 200..299 -> {
-                        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-                        val body = response.body?.string().orEmpty().trim()
-                        if (body.isEmpty() || contentType.contains("text/html") || body.startsWith("<!DOCTYPE", true) || body.startsWith("<html", true)) {
-                            Result.failure(IOException("HackerTube endpoint did not return JSON."))
-                        } else {
-                            Result.success(body)
-                        }
-                    }
-                    else -> Result.failure(IOException("HackerTube API returned HTTP ${response.code}."))
-                }
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun fetchPlaylists(): Result<List<HackerTubePlaylistSummary>> = withContext(Dispatchers.IO) {
+        val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
+        val url = base.newBuilder().addPathSegments("api/playlists").build()
+        executeJson(url.toString()).mapCatching { raw ->
+            parsePlaylistsJson(raw)
         }
+    }
+
+    suspend fun fetchPlaylistDetail(slug: String): Result<HackerTubePlaylistDetail> = withContext(Dispatchers.IO) {
+        val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
+        val url = base.newBuilder()
+            .addPathSegments("api/playlist")
+            .addQueryParameter("slug", slug)
+            .build()
+        executeJson(url.toString()).mapCatching { raw ->
+            parsePlaylistDetailJson(raw, BuiltInSources.HACKERTUBE_SOURCE_ID)
+        }
+    }
+
+    suspend fun fetchStats(): Result<HackerTubeStats> = withContext(Dispatchers.IO) {
+        val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
+        val url = base.newBuilder().addPathSegments("api/stats").build()
+        executeJson(url.toString()).mapCatching { raw ->
+            parseStatsJson(raw)
+        }
+    }
+
+    private fun okhttp3.HttpUrl.Builder.appendFilterParams(filters: HackerTubeFilterState) {
+        if (filters.date.isNotBlank()) addQueryParameter("date", filters.date)
+        if (filters.type.isNotBlank()) addQueryParameter("type", filters.type)
+        if (filters.duration.isNotBlank()) addQueryParameter("dur", filters.duration)
+        if (filters.gemsOnly) addQueryParameter("gems", "1")
+        if (filters.evergreenOnly) addQueryParameter("evergreen", "1")
+        if (filters.sort.isNotBlank()) addQueryParameter("sort", filters.sort)
+    }
+
+    private suspend fun executeJson(url: String): Result<String> {
+        var lastError: Exception? = null
+        // One quick retry on transient socket abort/reset errors so flaky mobile links don't flash error banners.
+        for (attempt in 0..1) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "CurioAndroid/1.0 (+https://github.com/Devanshyadav118/curio)")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    return when (response.code) {
+                        429 -> {
+                            val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                            Result.failure(
+                                HackerTubeRateLimitException(
+                                    retryAfterSeconds = retryAfter,
+                                    message = "HackerTube API rate-limited (HTTP 429). Retry shortly or use cached catalogue.",
+                                ),
+                            )
+                        }
+                        in 200..299 -> {
+                            val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                            val body = response.body?.string().orEmpty().trim()
+                            if (body.isEmpty() || contentType.contains("text/html") || body.startsWith("<!DOCTYPE", true) || body.startsWith("<html", true)) {
+                                Result.failure(IOException("HackerTube endpoint did not return JSON."))
+                            } else {
+                                Result.success(body)
+                            }
+                        }
+                        else -> Result.failure(IOException("HackerTube API returned HTTP ${response.code}."))
+                    }
+                }
+            } catch (e: SocketException) {
+                lastError = e
+                if (attempt == 0) delay(350L)
+            } catch (e: InterruptedIOException) {
+                lastError = e
+                if (attempt == 0) delay(350L)
+            } catch (e: Exception) {
+                return Result.failure(e)
+            }
+        }
+        return Result.failure(lastError ?: IOException("Connection to HackerTube failed."))
     }
 
     companion object {
@@ -244,11 +339,13 @@ class HackerTubeApiClient(
 
             var hasMore = false
             var nextCursor: String? = null
+            var weak = false
             val array = when {
                 trimmed.startsWith("[") -> JSONArray(trimmed)
                 trimmed.startsWith("{") -> {
                     val obj = JSONObject(trimmed)
                     hasMore = obj.optBoolean("has_more", obj.optBoolean("hasMore", false))
+                    weak = obj.optBoolean("weak", false)
                     nextCursor = obj.optString("next_cursor")
                         .ifBlank { obj.optString("cursor") }
                         .takeIf { it.isNotBlank() && it != "null" }
@@ -258,14 +355,27 @@ class HackerTubeApiClient(
             }
 
             val items = ArrayList<ContentItem>(array.length())
+            val categoryIdsByItem = HashMap<String, List<String>>(array.length())
             val seen = HashSet<String>(array.length())
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
-                val item = parseVideoObject(obj, sourceId, nowEpochMs, defaultLongForm) ?: continue
+                val parsed = parseVideoWithMetadata(obj, sourceId, nowEpochMs, defaultLongForm) ?: continue
+                val item = parsed.item
                 val key = item.resolverKey ?: item.id
-                if (seen.add(key)) items.add(item)
+                if (seen.add(key)) {
+                    items.add(item)
+                    if (parsed.categoryIds.isNotEmpty()) {
+                        categoryIdsByItem[item.id] = parsed.categoryIds
+                    }
+                }
             }
-            return HackerTubeFeedPage(items = items, hasMore = hasMore, nextCursor = nextCursor)
+            return HackerTubeFeedPage(
+                items = items,
+                hasMore = hasMore,
+                nextCursor = nextCursor,
+                weak = weak,
+                categoryIdsByItemId = categoryIdsByItem,
+            )
         }
 
         private fun extractVideoArray(obj: JSONObject): JSONArray? {
@@ -274,7 +384,6 @@ class HackerTubeApiClient(
                 val arr = obj.optJSONArray(key)
                 if (arr != null) return arr
             }
-            // Some endpoints return { "sections": [ { "videos": [...] } ] }
             val sections = obj.optJSONArray("sections")
             if (sections != null) {
                 val merged = JSONArray()
@@ -295,8 +404,15 @@ class HackerTubeApiClient(
             sourceId: String,
             nowEpochMs: Long = System.currentTimeMillis(),
             defaultLongForm: Boolean = false,
-        ): ContentItem? {
-            val rawId = firstNonBlank(obj, "video_id", "videoId", "id", "yt_id")
+        ): ContentItem? = parseVideoWithMetadata(obj, sourceId, nowEpochMs, defaultLongForm)?.item
+
+        fun parseVideoWithMetadata(
+            obj: JSONObject,
+            sourceId: String,
+            nowEpochMs: Long = System.currentTimeMillis(),
+            defaultLongForm: Boolean = false,
+        ): ParsedHackerTubeVideo? {
+            val rawId = firstNonBlank(obj, "vid", "video_id", "videoId", "id", "yt_id")
             val rawUrl = firstNonBlank(obj, "url", "video_url", "canonical_url", "link")
             val ytId = rawId?.takeIf { isLikelyYouTubeId(it) }
                 ?: rawUrl?.let { RssFeedSource.extractYouTubeVideoId(it) }
@@ -309,31 +425,81 @@ class HackerTubeApiClient(
             val title = firstNonBlank(obj, "title", "name") ?: return null
             val creator = firstNonBlank(obj, "channel", "channel_name", "channelName", "author", "creator") ?: "YouTube"
             val summary = firstNonBlank(obj, "summary", "description", "blurb")
-            val whyLikes = firstNonBlank(obj, "why_hn_likes_it", "why_likes_it", "whyHnLikesIt", "reason")
-            val area = firstNonBlank(obj, "area", "area_name", "areaName", "domain")
+            val whyLikes = firstNonBlank(obj, "why_hn", "why_hn_likes_it", "why_likes_it", "whyHnLikesIt", "reason")
 
-            val topics = extractStringList(obj, "topics", "tags", "categories")
+            // Extract real area_name, category IDs, and category names from nested `categories[]` objects
+            var area = firstNonBlank(obj, "area_name", "areaName", "area", "domain")
+            val categoryIds = ArrayList<String>()
+            val categoryNames = ArrayList<String>()
+            val catsArr = obj.optJSONArray("categories")
+            if (catsArr != null) {
+                for (i in 0 until catsArr.length()) {
+                    when (val el = catsArr.opt(i)) {
+                        is JSONObject -> {
+                            val catId = firstNonBlank(el, "id", "slug")
+                            val catName = firstNonBlank(el, "name", "title")
+                            if (area == null) {
+                                area = firstNonBlank(el, "area_name", "areaName", "area")
+                            }
+                            if (catId != null) categoryIds.add(catId)
+                            if (catName != null) categoryNames.add(catName)
+                            if (catId == null && catName != null) categoryIds.add(slugify(catName))
+                        }
+                        is String -> {
+                            val name = el.trim()
+                            if (name.isNotEmpty()) {
+                                categoryNames.add(name)
+                                categoryIds.add(slugify(name))
+                            }
+                        }
+                    }
+                }
+            }
+
+            val tagStrings = extractStringList(obj, "topics", "tags")
             val singleCat = firstNonBlank(obj, "category", "topic")
             val allTopics = buildList {
                 if (singleCat != null && !singleCat.equals(CurioCategories.FOR_YOU, true)) add(singleCat)
-                addAll(topics)
+                addAll(categoryNames)
+                addAll(tagStrings)
             }.distinctBy { it.lowercase() }
-            val primaryCategory = allTopics.firstOrNull() ?: area ?: CurioCategories.FOR_YOU
 
+            // Also ensure any topic strings added from non-taxonomy shapes get slugified IDs if no categoryIds exist
+            val resolvedCatIds = buildList {
+                addAll(categoryIds)
+                if (categoryIds.isEmpty()) {
+                    if (singleCat != null && !singleCat.equals(CurioCategories.FOR_YOU, true)) {
+                        add(slugify(singleCat))
+                    }
+                    tagStrings.forEach { add(slugify(it)) }
+                }
+            }.distinct()
+
+            val primaryCategory = categoryNames.firstOrNull()
+                ?: singleCat?.takeIf { !it.equals(CurioCategories.FOR_YOU, true) }
+                ?: tagStrings.firstOrNull()
+                ?: area
+                ?: CurioCategories.FOR_YOU
+
+            val hnObj = obj.optJSONObject("hn")
             val score = optDoubleNullable(obj, "score", "hn_score", "rank_score", "recommendation_score")
             val mentionCount = optIntNullable(obj, "mention_count", "mentions_count", "mentionsCount", "mentions")
+                ?: hnObj?.let { optIntNullable(it, "mentions", "recommenders", "count") }
+
             val durationMs = parseDurationMs(obj)
             val viewCount = optLongNullable(obj, "view_count", "views", "viewCount")
             val publishedAt = parseTimestampEpochMs(
-                firstNonBlank(obj, "published_at", "publishedAt", "upload_date", "date"),
+                firstNonBlank(obj, "published", "published_at", "publishedAt", "upload_date", "date"),
                 obj,
                 "published_at_ms",
             )
             val lastMentionedAt = parseTimestampEpochMs(
-                firstNonBlank(obj, "last_mentioned_at", "lastMentionedAt", "last_seen", "recommended_at"),
+                firstNonBlank(obj, "last_mentioned_at", "lastMentionedAt", "last_seen", "recommended_at")
+                    ?: hnObj?.let { firstNonBlank(it, "last_rec", "last_year", "last") },
                 obj,
                 "last_mentioned_epoch_ms",
             ) ?: publishedAt
+
             val explicitLong = obj.optBoolean("is_long", false) ||
                 obj.optBoolean("isLong", false) ||
                 obj.optString("length").equals("long", ignoreCase = true) ||
@@ -345,7 +511,9 @@ class HackerTubeApiClient(
                 ?: ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
 
             val stableId = ytId ?: RssFeedSource.stableId(canonicalUrl)
-            return ContentItem(
+            val hnRelatedEdges = parseHnRelatedTuples(stableId, obj.optJSONArray("hn_related"))
+
+            val item = ContentItem(
                 id = stableId,
                 title = title,
                 description = summary,
@@ -371,6 +539,31 @@ class HackerTubeApiClient(
                 areaName = area,
                 isLongForm = isLongForm,
             )
+            return ParsedHackerTubeVideo(
+                item = item,
+                categoryIds = resolvedCatIds,
+                relatedEdges = hnRelatedEdges,
+            )
+        }
+
+        private fun parseHnRelatedTuples(videoId: String, arr: JSONArray?): List<HackerTubeRelatedEntity> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<HackerTubeRelatedEntity>(arr.length())
+            for (i in 0 until arr.length()) {
+                val pair = arr.optJSONArray(i) ?: continue
+                val target = pair.optString(0).trim()
+                if (target.isEmpty() || target == videoId) continue
+                val shared = pair.optDouble(1, Double.NaN).takeIf { !it.isNaN() }
+                out.add(
+                    HackerTubeRelatedEntity(
+                        videoId = videoId,
+                        relatedVideoId = target,
+                        score = shared,
+                        rankOrder = i,
+                    ),
+                )
+            }
+            return out
         }
 
         fun parseTaxonomyJson(raw: String): List<HackerTubeTopicEntity> {
@@ -405,17 +598,18 @@ class HackerTubeApiClient(
                 val arr = JSONArray(trimmed)
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val nestedTopics = obj.optJSONArray("topics")
-                    if (nestedTopics != null) {
+                    // Live /api/browse returns areas containing `categories[]`; support `topics[]` too
+                    val nested = obj.optJSONArray("categories") ?: obj.optJSONArray("topics")
+                    if (nested != null) {
                         val areaName = firstNonBlank(obj, "name", "title", "area") ?: "General"
                         val areaId = firstNonBlank(obj, "id", "slug") ?: slugify(areaName)
-                        for (j in 0 until nestedTopics.length()) {
-                            parseTopicElement(nestedTopics.get(j), areaId, areaName)?.let {
+                        for (j in 0 until nested.length()) {
+                            parseTopicElement(nested.get(j), areaId, areaName)?.let {
                                 out.putIfAbsent(it.id, it)
                             }
                         }
                     } else {
-                        val areaName = firstNonBlank(obj, "area", "area_name", "category", "domain") ?: "General"
+                        val areaName = firstNonBlank(obj, "area_name", "area", "category", "domain") ?: "General"
                         val areaId = firstNonBlank(obj, "area_id", "areaId") ?: slugify(areaName)
                         addTopic(
                             id = firstNonBlank(obj, "id", "slug"),
@@ -429,34 +623,47 @@ class HackerTubeApiClient(
                 }
             } else if (trimmed.startsWith("{")) {
                 val root = JSONObject(trimmed)
-                val areas = root.optJSONArray("areas") ?: root.optJSONArray("categories")
+                val areas = root.optJSONArray("areas")
                 if (areas != null) {
                     for (i in 0 until areas.length()) {
                         val areaObj = areas.optJSONObject(i) ?: continue
                         val areaName = firstNonBlank(areaObj, "name", "title", "area") ?: "General"
                         val areaId = firstNonBlank(areaObj, "id", "slug") ?: slugify(areaName)
-                        val topicsArr = areaObj.optJSONArray("topics") ?: areaObj.optJSONArray("items")
-                        if (topicsArr != null) {
-                            for (j in 0 until topicsArr.length()) {
-                                parseTopicElement(topicsArr.get(j), areaId, areaName)?.let {
+                        // Official taxonomy.json uses `categories[]`; legacy fixtures may use `topics[]`
+                        val children = areaObj.optJSONArray("categories")
+                            ?: areaObj.optJSONArray("topics")
+                            ?: areaObj.optJSONArray("items")
+                        if (children != null) {
+                            for (j in 0 until children.length()) {
+                                parseTopicElement(children.get(j), areaId, areaName)?.let {
                                     out.putIfAbsent(it.id, it)
                                 }
                             }
                         }
                     }
                 }
-                val flatTopics = root.optJSONArray("topics")
+                val flatTopics = root.optJSONArray("topics") ?: root.optJSONArray("categories")
                 if (flatTopics != null) {
                     for (i in 0 until flatTopics.length()) {
                         val item = flatTopics.get(i)
                         if (item is JSONObject) {
-                            val areaName = firstNonBlank(item, "area", "area_name", "category", "domain") ?: "General"
+                            val areaName = firstNonBlank(item, "area_name", "area", "category", "domain") ?: "General"
                             val areaId = firstNonBlank(item, "area_id", "areaId") ?: slugify(areaName)
-                            parseTopicElement(item, areaId, areaName)?.let { out.putIfAbsent(it.id, it) }
+                            val nested = item.optJSONArray("categories") ?: item.optJSONArray("topics")
+                            if (nested != null) {
+                                val containerName = firstNonBlank(item, "name", "title", "area") ?: areaName
+                                val containerId = firstNonBlank(item, "id", "slug") ?: slugify(containerName)
+                                for (j in 0 until nested.length()) {
+                                    parseTopicElement(nested.get(j), containerId, containerName)?.let {
+                                        out.putIfAbsent(it.id, it)
+                                    }
+                                }
+                            } else {
+                                parseTopicElement(item, areaId, areaName)?.let { out.putIfAbsent(it.id, it) }
+                            }
                         }
                     }
-                } else {
-                    // Handle dictionary shape { "Systems": ["Compilers", "OS"], ... }
+                } else if (areas == null) {
                     val keys = root.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
@@ -472,6 +679,76 @@ class HackerTubeApiClient(
                 }
             }
             return out.values.toList()
+        }
+
+        fun parsePlaylistsJson(raw: String): List<HackerTubePlaylistSummary> {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("[")) return emptyList()
+            val arr = JSONArray(trimmed)
+            val out = ArrayList<HackerTubePlaylistSummary>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val slug = firstNonBlank(obj, "slug", "id") ?: continue
+                val title = firstNonBlank(obj, "title", "name") ?: continue
+                val covers = ArrayList<String>()
+                val coverArr = obj.optJSONArray("cover")
+                if (coverArr != null) {
+                    for (j in 0 until coverArr.length()) {
+                        coverArr.optString(j).trim().takeIf { it.isNotEmpty() }?.let(covers::add)
+                    }
+                }
+                out.add(
+                    HackerTubePlaylistSummary(
+                        slug = slug,
+                        title = title,
+                        pitch = firstNonBlank(obj, "pitch", "description").orEmpty(),
+                        tier = firstNonBlank(obj, "tier") ?: "deep",
+                        kind = firstNonBlank(obj, "kind"),
+                        minutes = optIntNullable(obj, "minutes") ?: 0,
+                        count = optIntNullable(obj, "count") ?: 0,
+                        coverVideoIds = covers,
+                    ),
+                )
+            }
+            return out
+        }
+
+        fun parsePlaylistDetailJson(
+            raw: String,
+            sourceId: String,
+            nowEpochMs: Long = System.currentTimeMillis(),
+        ): HackerTubePlaylistDetail {
+            val obj = JSONObject(raw)
+            val videosArr = obj.optJSONArray("videos") ?: JSONArray()
+            val items = ArrayList<HackerTubePlaylistItem>(videosArr.length())
+            for (i in 0 until videosArr.length()) {
+                val vObj = videosArr.optJSONObject(i) ?: continue
+                val parsed = parseVideoObject(vObj, sourceId, nowEpochMs, defaultLongForm = false) ?: continue
+                val note = firstNonBlank(vObj, "note")
+                items.add(HackerTubePlaylistItem(item = parsed, note = note))
+            }
+            return HackerTubePlaylistDetail(
+                slug = firstNonBlank(obj, "slug", "id").orEmpty(),
+                title = firstNonBlank(obj, "title", "name").orEmpty(),
+                tier = firstNonBlank(obj, "tier") ?: "deep",
+                pitch = firstNonBlank(obj, "pitch").orEmpty(),
+                intro = firstNonBlank(obj, "intro").orEmpty(),
+                minutes = optIntNullable(obj, "minutes") ?: 0,
+                videos = items,
+            )
+        }
+
+        fun parseStatsJson(raw: String): HackerTubeStats {
+            val obj = JSONObject(raw)
+            return HackerTubeStats(
+                videos = optIntNullable(obj, "videos") ?: 0,
+                comments = optIntNullable(obj, "comments") ?: 0,
+                recommenders = optIntNullable(obj, "recommenders") ?: 0,
+                firstYear = firstNonBlank(obj, "first_year"),
+                lastYear = firstNonBlank(obj, "last_year"),
+                areas = optIntNullable(obj, "areas") ?: 0,
+                categories = optIntNullable(obj, "categories") ?: 0,
+            )
         }
 
         private fun parseTopicElement(
@@ -504,16 +781,17 @@ class HackerTubeApiClient(
             fallbackVideoId: String? = null,
             index: Int = 0,
         ): HackerTubeMentionEntity? {
-            val videoId = firstNonBlank(obj, "video_id", "videoId", "yt_id") ?: fallbackVideoId ?: return null
+            val videoId = firstNonBlank(obj, "vid", "video_id", "videoId", "yt_id") ?: fallbackVideoId ?: return null
             val quote = firstNonBlank(obj, "quote", "excerpt")
             val text = firstNonBlank(obj, "text", "comment", "comment_text", "body")
-            if (quote == null && text == null) return null
-            val commentId = firstNonBlank(obj, "id", "comment_id", "hn_id")
-                ?: RssFeedSource.stableId("$videoId:${quote ?: text}:$index")
+            val why = firstNonBlank(obj, "why")
+            if (quote == null && text == null && why == null) return null
+            val commentId = firstNonBlank(obj, "hn_comment_id", "id", "comment_id", "hn_id")
+                ?: RssFeedSource.stableId("$videoId:${quote ?: text ?: why}:$index")
             val rawUrl = firstNonBlank(obj, "hn_url", "url", "comment_url")
                 ?: commentId.takeIf { it.all(Char::isDigit) }?.let { "https://news.ycombinator.com/item?id=$it" }
             val mentionedAt = parseTimestampEpochMs(
-                firstNonBlank(obj, "created_at", "timestamp", "date", "time"),
+                firstNonBlank(obj, "month", "ym", "created_at", "timestamp", "date", "time"),
                 obj,
                 "time_ms",
             )
@@ -521,7 +799,7 @@ class HackerTubeApiClient(
                 id = commentId,
                 videoId = videoId,
                 stance = firstNonBlank(obj, "stance", "label", "sentiment"),
-                quote = quote,
+                quote = quote ?: why,
                 commentText = text,
                 author = firstNonBlank(obj, "author", "by", "user"),
                 hnUrl = rawUrl,
@@ -544,9 +822,9 @@ class HackerTubeApiClient(
                         }
                     }
                     is JSONObject -> {
-                        val rel = firstNonBlank(el, "video_id", "related_id", "id", "target") ?: continue
+                        val rel = firstNonBlank(el, "vid", "video_id", "related_id", "id", "target") ?: continue
                         if (rel == videoId) continue
-                        val score = optDoubleNullable(el, "score", "weight", "similarity")
+                        val score = optDoubleNullable(el, "shared_recommenders", "score", "weight", "similarity")
                         edges.add(HackerTubeRelatedEntity(videoId, rel, score = score, rankOrder = i))
                     }
                 }
@@ -615,7 +893,7 @@ class HackerTubeApiClient(
         }
 
         private fun parseDurationMs(obj: JSONObject): Long? {
-            optLongNullable(obj, "duration_seconds", "durationSeconds", "length_seconds")?.let {
+            optLongNullable(obj, "duration_s", "duration_seconds", "durationSeconds", "length_seconds")?.let {
                 if (it > 0L) return it * 1000L
             }
             optLongNullable(obj, "duration_ms", "durationMs")?.let {
@@ -631,17 +909,31 @@ class HackerTubeApiClient(
             }
         }
 
-        private fun parseTimestampEpochMs(raw: String?, obj: JSONObject, numericKey: String): Long? {
+        internal fun parseTimestampEpochMs(raw: String?, obj: JSONObject, numericKey: String): Long? {
             if (obj.has(numericKey) && !obj.isNull(numericKey)) {
                 val n = obj.optLong(numericKey, -1L)
                 if (n > 0L) return if (n < 10_000_000_000L) n * 1000L else n
             }
             if (raw.isNullOrBlank()) return null
             raw.toLongOrNull()?.let { n ->
-                if (n > 0L) return if (n < 10_000_000_000L) n * 1000L else n
+                if (n > 0L) {
+                    return if (n in 1990L..2100L) {
+                        LocalDate.of(n.toInt(), 1, 1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    } else if (n < 10_000_000_000L) {
+                        n * 1000L
+                    } else {
+                        n
+                    }
+                }
             }
             return try {
-                Instant.parse(raw).toEpochMilli()
+                when {
+                    raw.matches(Regex("\\d{4}-\\d{2}")) ->
+                        YearMonth.parse(raw).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    raw.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) ->
+                        LocalDate.parse(raw).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    else -> Instant.parse(raw).toEpochMilli()
+                }
             } catch (_: Exception) {
                 null
             }

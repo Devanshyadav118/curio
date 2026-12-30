@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +72,7 @@ import com.example.model.ContentItem
 import com.example.model.ContentSourceType
 import com.example.model.DatasetImportState
 import com.example.model.FeedSource
+import com.example.model.HackerTubeFilterState
 import com.example.model.HackerTubeTopic
 import com.example.model.ResourceState
 import com.example.ui.components.AddSourceFeedDialog
@@ -78,7 +80,12 @@ import com.example.ui.components.CarouselVideoCard
 import com.example.ui.components.CurioWordmark
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.Formatters
+import com.example.ui.components.HackerTubeFilterSheet
+import com.example.ui.components.HackerTubePlaylistCard
+import com.example.ui.components.HackerTubePlaylistDetailSheet
 import com.example.ui.viewmodel.CurioMainUiState
+import java.text.NumberFormat
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,10 +107,15 @@ fun DiscoverScreen(
     onConfigureHackerTubeUrl: (String) -> Unit,
     onRefreshBuiltIn: () -> Unit,
     onImportFullDataset: () -> Unit,
+    onDiscoverFiltersChange: (HackerTubeFilterState) -> Unit = {},
+    onOpenCuratedPlaylist: (String) -> Unit = {},
+    onCloseCuratedPlaylist: () -> Unit = {},
+    onOpenQueue: (ContentItem, List<ContentItem>) -> Unit = { item, _ -> onOpenItem(item) },
     modifier: Modifier = Modifier,
 ) {
     var showAddFeedDialog by rememberSaveable { mutableStateOf(false) }
     var showConfigureHackerTubeDialog by rememberSaveable { mutableStateOf(false) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
 
     val trimmedQuery = uiState.discoverSearchQuery.trim()
     val hasActiveCatalogSearch = trimmedQuery.length >= 2
@@ -184,6 +196,21 @@ fun DiscoverScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    uiState.siteStats?.let { stats ->
+                        val fmt = NumberFormat.getNumberInstance(Locale.US)
+                        Text(
+                            text = stringResource(
+                                R.string.discover_site_stats,
+                                fmt.format(stats.videos),
+                                fmt.format(stats.comments),
+                                stats.categories,
+                                stats.areas,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = uiState.discoverSearchQuery,
@@ -213,7 +240,7 @@ fun DiscoverScreen(
                 }
             }
 
-            // Source filter chips
+            // Filter pill + Source filter chips
             item {
                 Row(
                     modifier = Modifier
@@ -222,6 +249,35 @@ fun DiscoverScreen(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val activeFilterCount = uiState.discoverFilters.activeCount
+                    FilterChip(
+                        selected = activeFilterCount > 0,
+                        onClick = { showFilterSheet = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (activeFilterCount > 0) {
+                                    "${stringResource(R.string.filters_button)} ($activeFilterCount)"
+                                } else {
+                                    stringResource(R.string.filters_button)
+                                },
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        border = null,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("discover_filters_button"),
+                    )
                     val chips = listOf(
                         null to "All",
                         ContentSourceType.HACKERTUBE to "HackerTube",
@@ -266,6 +322,16 @@ fun DiscoverScreen(
                         if (uiState.isSearchingCatalog) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         }
+                    }
+                }
+                if (uiState.discoverSearchWeak && filteredCatalogResults.isNotEmpty()) {
+                    item(key = "discover_catalog_search_weak") {
+                        Text(
+                            text = stringResource(R.string.discover_weak_search_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                 }
                 if (!uiState.isSearchingCatalog && filteredCatalogResults.isEmpty()) {
@@ -372,34 +438,103 @@ fun DiscoverScreen(
                         }
                     }
                 }
-                uiState.selectedDiscoverTopic?.let { selectedTopic ->
+                val activeFilterTitle = uiState.selectedDiscoverTopic?.name ?: uiState.selectedDiscoverArea
+                if (activeFilterTitle != null) {
                     item(key = "discover_selected_topic_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "${selectedTopic.name} (${uiState.selectedTopicItems.size})",
+                                text = "$activeFilterTitle (${uiState.selectedTopicItems.size})",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            TextButton(onClick = { onSelectTopic(null) }) {
+                            if (uiState.isLoadingTopicItems) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (uiState.selectedDiscoverTopic != null) onSelectTopic(null) else onSelectArea(null)
+                                },
+                            ) {
                                 Text(stringResource(R.string.action_clear_search))
                             }
                         }
                     }
                     items(
-                        items = uiState.selectedTopicItems.take(25),
-                        key = { "dt_${selectedTopic.id}_${it.id}" },
+                        items = uiState.selectedTopicItems.take(30),
+                        key = { "dt_${activeFilterTitle}_${it.id}" },
                     ) { topicItem ->
                         CompactCatalogRow(
                             item = topicItem,
                             onClick = { onOpenItem(topicItem) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
+                    }
+                }
+            }
+
+            // Official HackerTube Curated Playlists ("Start here" & "Deep dives")
+            if (uiState.curatedPlaylists.isNotEmpty()) {
+                val startHere = uiState.curatedPlaylists.filter { it.tier == "start" }
+                val deepDives = uiState.curatedPlaylists.filter { it.tier != "start" }
+                if (startHere.isNotEmpty()) {
+                    item(key = "discover_playlists_start") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Text(
+                                    text = stringResource(R.string.discover_playlists_start),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Text(
+                                    text = stringResource(R.string.discover_playlists_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(items = startHere, key = { "pls_${it.slug}" }) { pl ->
+                                    HackerTubePlaylistCard(
+                                        playlist = pl,
+                                        onClick = { onOpenCuratedPlaylist(pl.slug) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (deepDives.isNotEmpty()) {
+                    item(key = "discover_playlists_deep") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.discover_playlists_deep),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(items = deepDives, key = { "pld_${it.slug}" }) { pl ->
+                                    HackerTubePlaylistCard(
+                                        playlist = pl,
+                                        onClick = { onOpenCuratedPlaylist(pl.slug) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -923,6 +1058,26 @@ fun DiscoverScreen(
                     Text(stringResource(R.string.action_save))
                 }
             },
+        )
+    }
+
+    if (showFilterSheet) {
+        HackerTubeFilterSheet(
+            filters = uiState.discoverFilters,
+            onFiltersChange = onDiscoverFiltersChange,
+            onDismiss = { showFilterSheet = false },
+            showSort = true,
+        )
+    }
+
+    if (uiState.isLoadingPlaylistDetail || uiState.selectedPlaylistDetail != null || !uiState.playlistDetailError.isNullOrBlank()) {
+        HackerTubePlaylistDetailSheet(
+            detail = uiState.selectedPlaylistDetail,
+            isLoading = uiState.isLoadingPlaylistDetail,
+            errorMessage = uiState.playlistDetailError,
+            onDismiss = onCloseCuratedPlaylist,
+            onPlayAll = onPlayAll,
+            onOpenItem = onOpenQueue,
         )
     }
 }

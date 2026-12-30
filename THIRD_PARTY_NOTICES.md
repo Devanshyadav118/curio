@@ -11,7 +11,10 @@ Curio incorporates or bundles the third-party software and typeface assets liste
 | AndroidX Room | `androidx.room:*` | `2.7.0` | `Apache-2.0` | The Android Open Source Project |
 | AndroidX DataStore | `androidx.datastore:datastore-preferences` | `1.1.7` | `Apache-2.0` | The Android Open Source Project |
 | AndroidX WorkManager | `androidx.work:work-runtime-ktx` | `2.10.0` | `Apache-2.0` | The Android Open Source Project |
-| AndroidX Media3 (`exoplayer`, `hls`, `dash`, `database`, `datasource-okhttp`) | `androidx.media3:*` | `1.11.2` | `Apache-2.0` | The Android Open Source Project |
+| AndroidX Media3 (`exoplayer`, `hls`, `dash`, `common`, `session`, `ui-compose` in `:new-player`, `database`, `datasource-okhttp`) | `androidx.media3:*` | `1.11.2` | `Apache-2.0` | The Android Open Source Project |
+| **TeamNewPipe NewPlayer** (vendored `:new-player` module) | `net.newpipe.newplayer` | `v0.3.2-alpha` (`cdcddc277047`) | `GPL-3.0-or-later` | NewPipe e.V. / TeamNewPipe & contributors |
+| AndroidX AppCompat / Fragment / ConstraintLayout / Material / Adaptive | `androidx.appcompat`, `fragment-ktx`, `constraintlayout*`, `com.google.android.material`, `adaptive-android` | `1.7.1` / `1.8.8` / `2.2.1` / `1.1.1` / `1.12.0` / `1.2.0` | `Apache-2.0` | The Android Open Source Project / Google LLC |
+| Reorderable | `sh.calvin.reorderable:reorderable` | `3.0.0` | `Apache-2.0` | Calvin Liang |
 | Dagger Hilt | `com.google.dagger:hilt-android`, `hilt-compiler` | `2.61` | `Apache-2.0` | Google LLC |
 | TeamNewPipe NewPipeExtractor | `com.github.teamnewpipe:NewPipeExtractor` | `v0.27.2` | `GPL-3.0-or-later` | TeamNewPipe & contributors |
 | JDK Library Desugaring (`nio`) | `com.android.tools:desugar_jdk_libs_nio` | `2.1.5` | `GPL-2.0-with-classpath-exception` | Google LLC / OpenJDK |
@@ -42,16 +45,10 @@ Curio incorporates or bundles the third-party software and typeface assets liste
 | Inter | `app/src/main/res/font/inter.ttf` | `OFL-1.1` | Rasmus Andersson |
 | JetBrains Mono | `app/src/main/res/font/jetbrains_mono.ttf` | `OFL-1.1` | JetBrains s.r.o. (Philipp Nurullin & Konstantin Bulenkov) |
 
-## Planned / Not Yet Bundled
-
-| Component | Official Upstream | SPDX Licence | Status |
-|---|---|---|---|
-| **TeamNewPipe NewPlayer** | `https://codeberg.org/TeamNewPipe/NewPlayer` | `GPL-3.0-or-later` *(verify exact SPDX on pinned Codeberg commit before vendoring)* | Not yet bundled; opt-in composite-build hook configured via `-Pcurio.newplayer.dir` |
-
 ## Redistribution Obligations
 
 - **Apache License 2.0 (`Apache-2.0`):** Retain copyright notices, include a copy of the Apache-2.0 licence text, preserve any upstream `NOTICE` files, and clearly state modifications made to upstream files.
 - **SIL Open Font License 1.1 (`OFL-1.1`):** Font files may be bundled inside software, must not be sold standalone, and must preserve copyright and OFL-1.1 licence notices (respecting any Reserved Font Names on modified fonts).
 - **Eclipse Public License 1.0 (`EPL-1.0`) / MIT License (`MIT`):** Test-only dependencies; not packaged in release APKs.
-- **GNU GPL v3 (`GPL-3.0-or-later` / `GPL-3.0-only`):** **`NewPipeExtractor v0.27.2` is actively linked.** Every redistributed build must include the matching GPLv3 licence text, preserved copyright headers, exact dependency/build instructions, and complete corresponding source code. Verify all headers of the pinned `TeamNewPipe/NewPlayer` Codeberg commit before finalizing root `LICENSE`.
+- **GNU GPL v3 (`GPL-3.0-or-later`):** **Both `TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`, vendored in `:new-player`) and `NewPipeExtractor v0.27.2` are actively linked.** Every redistributed build must include the root GPLv3 `LICENSE` file (to be added by the project maintainer before public distribution), preserved copyright headers, exact dependency/build instructions, and complete corresponding source code.
 - **Open Data Commons Attribution License 1.0 (`ODC-By-1.0`):** Applies to the HackerTube published export (`hackertube-data.zip`), not to Curio source code or YouTube video copyrights. Always retain attribution to HackerTube and `open-index/hacker-news`.

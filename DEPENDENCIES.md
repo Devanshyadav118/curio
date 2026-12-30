@@ -15,22 +15,32 @@ Exact active dependencies, test dependencies, build plugins, and bundled font as
 | `androidx.room:room-runtime`, `room-ktx`, `room-compiler` (KSP) | `2.7.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Local SQLite persistence (`curio.db`, schema v5) |
 | `androidx.datastore:datastore-preferences` | `1.1.7` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Local user preferences storage |
 | `androidx.work:work-runtime-ktx` | `2.10.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Resumable progressive HTTP download worker |
-| `androidx.media3:media3-exoplayer`, `media3-exoplayer-hls`, `media3-exoplayer-dash`, `media3-database`, `media3-datasource-okhttp` *(note: `media3-ui` is disabled)* | `1.11.2` | `Apache-2.0` | `https://github.com/androidx/media` | Internal playback stack for NewPlayer & active adaptive HLS/DASH `DownloadService` |
-| `com.github.teamnewpipe:NewPipeExtractor` (via JitPack) | `v0.27.2` | `GPL-3.0-or-later` | `https://github.com/TeamNewPipe/NewPipeExtractor` | On-demand YouTube stream URL & metadata extraction |
+| `androidx.media3:media3-exoplayer`, `media3-exoplayer-hls`, `media3-exoplayer-dash`, `media3-common`, `media3-session`, `media3-ui-compose` (in `:new-player`), `media3-database`, `media3-datasource-okhttp` *(note: `media3-ui` `PlayerView` is disabled in `:app`)* | `1.11.2` | `Apache-2.0` | `https://github.com/androidx/media` | Playback stack for vendored TeamNewPipe NewPlayer & active adaptive HLS/DASH `DownloadService` |
+| **`:new-player` (vendored TeamNewPipe NewPlayer)** | `v0.3.2-alpha` (`cdcddc277047`) | `GPL-3.0-or-later` | `https://codeberg.org/TeamNewPipe/NewPlayer` | Genuine embedded/fullscreen/audio/PiP player UI, playback service, notifications, queue, chapters, and controls |
+| `androidx.appcompat:appcompat` | `1.7.1` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Required by `:new-player` |
+| `com.google.android.material:material` | `1.12.0` | `Apache-2.0` | `https://github.com/material-components/material-components-android` | Required by `:new-player` |
+| `androidx.constraintlayout:constraintlayout` | `2.2.1` | `Apache-2.0` | `https://github.com/androidx/constraintlayout` | Required by `:new-player` |
+| `androidx.constraintlayout:constraintlayout-compose` | `1.1.1` | `Apache-2.0` | `https://github.com/androidx/constraintlayout` | Required by `:new-player` |
+| `androidx.compose.foundation:foundation` | BOM `2026.06.01` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Required by `:new-player` |
+| `androidx.fragment:fragment-ktx` | `1.8.8` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Required by `:new-player` |
+| `sh.calvin.reorderable:reorderable` | `3.0.0` | `Apache-2.0` | `https://github.com/Calvin-LL/Reorderable` | Drag-to-reorder playlist/queue inside `:new-player` |
+| `androidx.compose.material3.adaptive:adaptive-android` | `1.2.0` | `Apache-2.0` | `https://android.googlesource.com/platform/frameworks/support` | Adaptive layout support inside `:new-player` |
+| `com.github.teamnewpipe:NewPipeExtractor` (via JitPack) | `v0.27.2` | `GPL-3.0-or-later` | `https://github.com/TeamNewPipe/NewPipeExtractor` | On-demand YouTube stream URL, subtitle, chapter & metadata extraction |
 | `com.android.tools:desugar_jdk_libs_nio` | `2.1.5` | `GPL-2.0-with-classpath-exception` | `https://github.com/google/desugar_jdk_libs` | Core library desugaring (`nio`/`time`) for `minSdk = 24` |
-| `com.google.dagger:hilt-android`, `hilt-compiler` (KSP) | `2.61` | `Apache-2.0` | `https://github.com/google/dagger` | Host DI graph required by TeamNewPipe NewPlayer |
+| `com.google.dagger:hilt-android`, `hilt-compiler` (KSP) | `2.61` | `Apache-2.0` | `https://github.com/google/dagger` | Application-scoped DI graph wiring Curio and NewPlayer |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core`, `kotlinx-coroutines-android` | `1.10.2` | `Apache-2.0` | `https://github.com/Kotlin/kotlinx.coroutines` | Structured concurrency & reactive `Flow` |
-| `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | `https://github.com/square/okhttp` | HackerTube API/zip, feeds, probing, share capture, HTTP Range downloads, NewPipeExtractor `Downloader` |
+| `com.squareup.okhttp3:okhttp` | `4.10.0` | `Apache-2.0` | `https://github.com/square/okhttp` | HackerTube API/zip, feeds, probing, share capture, HTTP Range downloads, NewPipeExtractor `Downloader`, ExoPlayer upstream |
 | `io.coil-kt:coil-compose` | `2.7.0` | `Apache-2.0` | `https://github.com/coil-kt/coil` | Asynchronous thumbnail loading |
 
 ## Build Toolchain & Plugins
 
 | Plugin / Toolchain | Version | SPDX Licence | Official Repository |
 |---|---|---|---|
-| Android Gradle Plugin (`com.android.application`) | `9.1.1` | `Apache-2.0` | `https://android.googlesource.com/platform/tools/base` |
-| Kotlin & Compose Compiler Plugin (`org.jetbrains.kotlin.plugin.compose`) | `2.4.21` | `Apache-2.0` | `https://github.com/JetBrains/kotlin` |
+| Android Gradle Plugin (`com.android.application`, `com.android.library`) | `9.1.1` | `Apache-2.0` | `https://android.googlesource.com/platform/tools/base` |
+| Kotlin, Compose Compiler & Parcelize Plugins (`org.jetbrains.kotlin.plugin.compose`, `kotlin-parcelize`) | `2.4.21` | `Apache-2.0` | `https://github.com/JetBrains/kotlin` |
 | KSP (`com.google.devtools.ksp`) | `2.3.14` | `Apache-2.0` | `https://github.com/google/ksp` |
 | Dagger Hilt Gradle Plugin (`com.google.dagger.hilt.android`) | `2.61` | `Apache-2.0` | `https://github.com/google/dagger` |
+| R8 / D8 Compiler (`com.android.tools:r8` override in `settings.gradle.kts`) | `9.6.3` | `BSD-3-Clause` | `https://r8.googlesource.com/r8` |
 | Secrets Gradle Plugin (`com.google.android.libraries.mapsplatform.secrets-gradle-plugin`) | `2.0.1` | `Apache-2.0` | `https://github.com/google/secrets-gradle-plugin` |
 | Google Services Plugin (`com.google.gms.google-services`) | `4.5.0` | `Apache-2.0` | `https://github.com/google/play-services-plugins` |
 
@@ -57,11 +67,13 @@ Exact active dependencies, test dependencies, build plugins, and bundled font as
 | Inter | `app/src/main/res/font/inter.ttf` | `OFL-1.1` | `https://github.com/rsms/inter` | Rasmus Andersson |
 | JetBrains Mono | `app/src/main/res/font/jetbrains_mono.ttf` | `OFL-1.1` | `https://github.com/JetBrains/JetBrainsMono` | JetBrains s.r.o. |
 
-## Integration-Gated Upstream Framework (Not Yet Bundled)
+## Vendored Upstream Module
 
-| Component | Target Hook | SPDX Licence | Upstream Repository |
-|---|---|---|---|
-| **TeamNewPipe NewPlayer** | `-Pcurio.newplayer.dir=/path/to/NewPlayer` (`settings.gradle.kts`) | `GPL-3.0-or-later` *(verify exact SPDX across pinned Codeberg commit before vendoring)* | `https://codeberg.org/TeamNewPipe/NewPlayer` |
+| Component | Module | Pinned Version | SPDX Licence | Upstream Repository |
+|---|---|---|---|---|
+| **TeamNewPipe NewPlayer** | `:new-player` (`new-player/`) | `v0.3.2-alpha` (`cdcddc277047`) | `GPL-3.0-or-later` | `https://codeberg.org/TeamNewPipe/NewPlayer` |
+
+*(Only `new-player/build.gradle.kts` was adapted to Curio's version catalog, AGP/Kotlin toolchain, and SDK settings; `new-player/src/` is kept verbatim with original TeamNewPipe/NewPipe e.V. GPL-3.0-or-later headers.)*
 
 ## Maintenance Policy
 

@@ -127,31 +127,97 @@ class DefaultCurioRepository(
         hackerTubeDao?.observeRelatedItems(contentId, videoKey)?.map { list -> list.map { it.toDomain() } }
             ?: flowOf(emptyList())
 
-    override suspend fun searchCatalog(query: String): List<ContentItem> {
+    override suspend fun searchCatalog(
+        query: String,
+        filters: com.example.model.HackerTubeFilterState,
+    ): Pair<List<ContentItem>, Boolean> {
         val clean = query.trim().lowercase()
-        if (clean.isEmpty()) return emptyList()
+        if (clean.isEmpty()) return emptyList<ContentItem>() to false
+
+        // When filters are active or live API is available with sparse local results, prefer live /api/search
+        val api = hackerTubeApiClient
+        if (filters.hasActiveFilters && api != null) {
+            val apiRes = api.search(query, filters).getOrNull()
+            if (apiRes != null) {
+                if (apiRes.items.isNotEmpty()) persistApiItemsSafely(apiRes.items, apiRes.categoryIdsByItemId)
+                return apiRes.items to apiRes.weak
+            }
+        }
+
         val localMatches = hackerTubeDao?.searchCatalog(clean, limit = 150)?.map { it.toDomain() }
             ?: emptyList()
-        if (localMatches.isNotEmpty()) return localMatches
-
-        // Fallback to live /api/search if local catalogue has no matches yet
-        val apiMatches = hackerTubeApiClient?.search(query, limit = 50)?.getOrNull()?.items
-            ?: emptyList()
-        if (apiMatches.isNotEmpty()) {
-            persistApiItemsSafely(apiMatches)
+        if (localMatches.isNotEmpty() && !filters.hasActiveFilters) {
+            return localMatches to false
         }
-        return apiMatches
+
+        val apiPage = api?.search(query, filters)?.getOrNull()
+        val apiMatches = apiPage?.items.orEmpty()
+        if (apiMatches.isNotEmpty()) {
+            persistApiItemsSafely(apiMatches, apiPage?.categoryIdsByItemId.orEmpty())
+            return apiMatches to (apiPage?.weak ?: false)
+        }
+        return com.example.data.recommendation.HackerTubeRecommendationEngine.applyFiltersAndSort(
+            localMatches,
+            filters,
+        ) to false
     }
 
     override suspend fun getVideosForTopic(topicId: String): List<ContentItem> =
-        hackerTubeDao?.getVideosForTopic(topicId, limit = 200)?.map { it.toDomain() } ?: emptyList()
+        hackerTubeDao?.getVideosForTopic(topicId, limit = 250)?.map { it.toDomain() } ?: emptyList()
+
+    override suspend fun getVideosForArea(areaName: String): List<ContentItem> =
+        hackerTubeDao?.getVideosForArea(areaName, limit = 300)?.map { it.toDomain() } ?: emptyList()
+
+    override suspend fun fetchLiveList(
+        catId: String?,
+        areaId: String?,
+        filters: com.example.model.HackerTubeFilterState,
+        limit: Int,
+        offset: Int,
+    ): Result<List<ContentItem>> {
+        val api = hackerTubeApiClient ?: return Result.failure(IllegalStateException("HackerTube API unavailable."))
+        return api.fetchList(
+            catId = catId,
+            areaId = areaId,
+            filters = filters,
+            limit = limit,
+            offset = offset,
+        ).map { page ->
+            if (page.items.isNotEmpty()) {
+                persistApiItemsSafely(page.items, page.categoryIdsByItemId)
+            }
+            page.items
+        }
+    }
+
+    override suspend fun fetchCuratedPlaylists(): Result<List<com.example.model.HackerTubePlaylistSummary>> {
+        val api = hackerTubeApiClient ?: return Result.failure(IllegalStateException("HackerTube API unavailable."))
+        return api.fetchPlaylists()
+    }
+
+    override suspend fun fetchPlaylistDetail(slug: String): Result<com.example.model.HackerTubePlaylistDetail> {
+        val api = hackerTubeApiClient ?: return Result.failure(IllegalStateException("HackerTube API unavailable."))
+        return api.fetchPlaylistDetail(slug).onSuccess { detail ->
+            if (detail.videos.isNotEmpty()) {
+                persistApiItemsSafely(detail.videos.map { it.item })
+            }
+        }
+    }
+
+    override suspend fun fetchSiteStats(): Result<com.example.model.HackerTubeStats> {
+        val api = hackerTubeApiClient ?: return Result.failure(IllegalStateException("HackerTube API unavailable."))
+        return api.fetchStats()
+    }
 
     override suspend fun refreshVideoDetail(item: ContentItem) {
         val videoKey = item.resolverKey ?: item.id
         val api = hackerTubeApiClient ?: return
         val dao = hackerTubeDao ?: return
         api.fetchVideoDetail(videoKey).onSuccess { detail ->
-            detail.item?.let { persistApiItemsSafely(listOf(it)) }
+            detail.item?.let {
+                val catMap = if (detail.categoryIds.isNotEmpty()) mapOf(it.id to detail.categoryIds) else emptyMap()
+                persistApiItemsSafely(listOf(it), catMap)
+            }
             if (detail.mentions.isNotEmpty()) {
                 dao.upsertMentions(detail.mentions)
             }
@@ -159,7 +225,7 @@ class DefaultCurioRepository(
                 dao.upsertRelated(detail.related)
             }
         }
-        api.fetchRelated(videoKey).onSuccess { (items, edges) ->
+        api.fetchRelated(videoKey, limit = 20).onSuccess { (items, edges) ->
             if (items.isNotEmpty()) persistApiItemsSafely(items)
             if (edges.isNotEmpty()) dao.upsertRelated(edges)
         }
@@ -467,11 +533,27 @@ class DefaultCurioRepository(
             )
             if (feedResult.isSuccess) {
                 val collected = ArrayList<ContentItem>()
-                collected.addAll(feedResult.getOrNull()?.items.orEmpty())
+                val categoryIdsMap = HashMap<String, List<String>>()
+                feedResult.getOrNull()?.let { page ->
+                    collected.addAll(page.items)
+                    categoryIdsMap.putAll(page.categoryIdsByItemId)
+                }
 
-                // Pull Recently Recommended and Longs collections best-effort
-                api.fetchList(sort = "recent", limit = 40).onSuccess { collected.addAll(it.items) }
-                api.fetchList(sort = "longs", limit = 40).onSuccess { collected.addAll(it.items) }
+                // Pull Recently Recommended and Longs (dur=xlong) collections using real hackertube.org params
+                api.fetchList(
+                    filters = com.example.model.HackerTubeFilterState(sort = "recent"),
+                    limit = 40,
+                ).onSuccess { page ->
+                    collected.addAll(page.items)
+                    categoryIdsMap.putAll(page.categoryIdsByItemId)
+                }
+                api.fetchList(
+                    filters = com.example.model.HackerTubeFilterState(duration = "xlong"),
+                    limit = 40,
+                ).onSuccess { page ->
+                    collected.addAll(page.items)
+                    categoryIdsMap.putAll(page.categoryIdsByItemId)
+                }
                 api.fetchBrowseTopics().onSuccess { topics ->
                     if (topics.isNotEmpty()) {
                         hackerTubeDao?.upsertTopics(topics)
@@ -479,7 +561,7 @@ class DefaultCurioRepository(
                 }
 
                 if (collected.isNotEmpty()) {
-                    persistApiItemsSafely(collected)
+                    persistApiItemsSafely(collected, categoryIdsMap)
                     val totalLocal = contentDao.countBySource(source.id)
                     val now = System.currentTimeMillis()
                     feedSourceDao.updateSyncSuccess(
@@ -489,28 +571,37 @@ class DefaultCurioRepository(
                         etag = source.etag,
                         lastModified = source.lastModified,
                     )
+                    val existingImport = hackerTubeDao?.getImportState(source.id)
                     hackerTubeDao?.upsertImportState(
                         DatasetImportStateEntity(
                             sourceId = source.id,
                             status = DatasetImportState.STATUS_COMPLETED,
                             phase = "api_synced",
                             progressPercent = 100,
-                            bytesDownloaded = 0L,
-                            totalBytes = null,
+                            bytesDownloaded = existingImport?.bytesDownloaded ?: 0L,
+                            totalBytes = existingImport?.totalBytes,
                             videosImported = totalLocal,
                             mentionsImported = hackerTubeDao.countMentions(),
                             topicsImported = hackerTubeDao.countTopics(),
                             relatedImported = hackerTubeDao.countRelated(),
-                            lastEtag = source.etag,
-                            lastModified = source.lastModified,
+                            lastEtag = existingImport?.lastEtag ?: source.etag,
+                            lastModified = existingImport?.lastModified ?: source.lastModified,
                             lastCompletedAtEpochMs = now,
                             lastError = null,
-                            activeBackend = DatasetImportState.BACKEND_LIVE_API,
+                            activeBackend = if (totalLocal >= 1000) {
+                                DatasetImportState.BACKEND_OFFICIAL_DATASET
+                            } else {
+                                DatasetImportState.BACKEND_LIVE_API
+                            },
                         ),
                     )
                     return BuiltInSyncOutcome.Synced(
-                        itemCount = collected.distinctBy { it.id }.size,
-                        backend = DatasetImportState.BACKEND_LIVE_API,
+                        itemCount = totalLocal,
+                        backend = if (totalLocal >= 1000) {
+                            DatasetImportState.BACKEND_OFFICIAL_DATASET
+                        } else {
+                            DatasetImportState.BACKEND_LIVE_API
+                        },
                     )
                 }
             } else {
@@ -638,7 +729,10 @@ class DefaultCurioRepository(
         }
     }
 
-    private suspend fun persistApiItemsSafely(items: List<ContentItem>) {
+    private suspend fun persistApiItemsSafely(
+        items: List<ContentItem>,
+        categoryIdsByItemId: Map<String, List<String>> = emptyMap(),
+    ) {
         val unique = items.distinctBy { it.id }
         val newEntities = ArrayList<com.example.data.local.ContentItemEntity>()
         val topicRefs = ArrayList<VideoTopicCrossRef>()
@@ -667,8 +761,11 @@ class DefaultCurioRepository(
                     isLongForm = item.isLongForm,
                 )
             }
-            item.topicList.forEach { tName ->
-                topicRefs.add(VideoTopicCrossRef(item.id, HackerTubeApiClient.slugify(tName)))
+            val ids = categoryIdsByItemId[item.id]
+                ?.takeIf { it.isNotEmpty() }
+                ?: item.topicList.map { HackerTubeApiClient.slugify(it) }
+            ids.distinct().forEach { tId ->
+                topicRefs.add(VideoTopicCrossRef(item.id, tId))
             }
         }
         if (newEntities.isNotEmpty()) contentDao.insertAllIgnore(newEntities)

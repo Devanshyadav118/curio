@@ -2,13 +2,13 @@
 
 Curio (`https://github.com/Devanshyadav118/curio`) is an independent open-source Android application. This register distinguishes clearly between **active dependencies**, **planned integrations**, **architectural inspiration**, and **unverified user references**.
 
-> **Direct Code Incorporation Status:** Curio links **`TeamNewPipe/NewPipeExtractor`** (`v0.27.2`) as a binary dependency via JitPack for on-demand stream resolution and reads HackerTube's live API and official **ODC-By 1.0** dataset export (`hackertube-data.zip`). Curio does **not** copy or fork implementation source code from NewPipe, NewPlayer, or PipePipe.
+> **Direct Code Incorporation Status:** Curio vendors **`TeamNewPipe/NewPlayer`** (`v0.3.2-alpha`, commit `cdcddc277047`, verbatim `new-player/src/`) as the `:new-player` Gradle module, links **`TeamNewPipe/NewPipeExtractor`** (`v0.27.2`) via JitPack for on-demand stream resolution, and reads HackerTube's live API and official **ODC-By 1.0** dataset export (`hackertube-data.zip`). Curio does **not** copy code from NewPipe or PipePipe.
 
 ## Attribution Register
 
 | Project Name | Original Author / Organisation | Official Repository | Version / Commit | Licence & SPDX | Nature of Usage | Code Status | Required Attribution / Obligations |
 |---|---|---|---|---|---|---|---|
-| **TeamNewPipe/NewPlayer** | TeamNewPipe | `https://codeberg.org/TeamNewPipe/NewPlayer` (archived GitHub mirror: `https://github.com/TeamNewPipe/NewPlayer`) | Unpinned (composite-build hook ready via `-Pcurio.newplayer.dir`) | `GPL-3.0-or-later` observed in archived `NewPlayerView.kt` header *(must re-verify every file on pinned Codeberg commit before vendoring)* | **Planned sole media player framework** | Not yet copied or linked | Full GPLv3 compliance, licence text, copyright headers, and complete corresponding source code upon integration/redistribution |
+| **TeamNewPipe/NewPlayer** | NewPipe e.V. / TeamNewPipe | `https://codeberg.org/TeamNewPipe/NewPlayer` | `v0.3.2-alpha` (`cdcddc277047`) | `GPL-3.0-or-later` | **Active sole media player framework** | Vendored verbatim under `new-player/src/` (`new-player/build.gradle.kts` adapted to Curio catalog) | Full GPLv3 compliance, root `LICENSE` file before public redistribution, preserved copyright headers, and complete corresponding source code |
 | **TeamNewPipe/NewPipeExtractor** | TeamNewPipe | `https://github.com/TeamNewPipe/NewPipeExtractor` | `v0.27.2` (via JitPack) | `GPL-3.0-or-later` | **Active dependency** (on-demand YouTube stream URL & metadata extraction) | Binary dependency (unmodified) | Full GPLv3-compatible redistribution compliance, licence text, copyright headers, and corresponding source notice |
 | **TeamNewPipe/NewPipe** | TeamNewPipe | `https://github.com/TeamNewPipe/NewPipe` | N/A | `GPL-3.0-or-later` | **Inspiration only** (privacy-respecting, no-account Android video UX) | None — independently implemented | Credit as conceptual inspiration; no GPL code copied |
 | **PipePipe** | InfinityLoop1308 & contributors | `https://github.com/InfinityLoop1308/PipePipe` | N/A | `GPL-3.0` | **Inspiration only** (multi-source capabilities & familiar video-feed UX) | None — independently implemented | Credit as conceptual inspiration; no GPL code copied |
@@ -32,10 +32,11 @@ Curio (`https://github.com/Devanshyadav118/curio`) is an independent open-source
 - Application identity (**Curio** — *Feed your curiosity.*), geometric diamond-prism launcher artwork, and Material 3 light/dark colour system.
 - Universal `ContentItem`, `SourceCapabilities`, `StreamResolution`, and HackerTube catalogue models (`HackerTubeTopic`, `HackerTubeMention`, `DatasetImportState`) with Room v5 migrations (`MIGRATION_1_2` through `MIGRATION_4_5`).
 - Built-in HackerTube integration: `HackerTubeApiClient` (live API with HTTP 429 & HTML guards), `HackerTubeZipImporter` (resumable streaming `hackertube-data.zip` importer), and `HackerTubeRecommendationEngine` (local, account-free ranking & Reset personalization).
-- On-demand `NewPipeVideoStreamExtractor` adapter (backed by `OkHttpNewPipeDownloader`) with lazy duration/metadata backfill and restricted-stream error handling.
+- On-demand `NewPipeVideoStreamExtractor` adapter (backed by `OkHttpNewPipeDownloader`) extracting full `StreamBundle` objects (DASH MPD, HLS, separate video/audio pairs, muxed MP4 fallback, subtitles, chapters, and expiry timestamps) with lazy metadata backfill.
+- `CurioStreamRouting`, `MergingMediaSourceFactory`, `CurioExoPlayerFactory`, `CurioMediaRepository`, and `CurioPlayerCoordinator` adapting Curio's catalogue, offline downloads, expiry-aware caching, and fault recovery into NewPlayer's exact `MediaRepository` contract.
 - Replaceable `ContentSource` adapters (`RssFeedSource` via `XmlPullParser`, `HackerTubeDatasetSource` for custom JSON/JSONL URLs).
 - `ShareLinkResolver` (`ACTION_SEND` Share Intent Inbox), `OkHttpMediaProbeService`, WorkManager progressive HTTP download worker (`MediaDownloadWorker`), and Media3 `DownloadService` adaptive HLS/DASH downloader.
-- Intentional Session setup/timer/summary flow and the four-tab adaptive Compose UI (`Home`, `Discover`, `Library`, `Downloads`, plus `NewPlayerHostScreen`).
+- Intentional Session setup/timer/summary flow (with top-bar Home timer launcher) and the four-tab adaptive Compose UI (`Home`, `Discover`, `Library`, `Downloads`) plus the single-instance `CurioMiniPlayerBar` and `NewPlayerHostScreen` overlay hosting genuine upstream `NewPlayerUI`.
 
 ## Affiliations
 

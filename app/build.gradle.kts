@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.framedeck.vqkztr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -125,10 +125,13 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
+  implementation(project(":new-player"))
+  implementation(libs.androidx.media3.common)
+  implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.exoplayer.dash)
-  // Media3 UI intentionally removed: Curio uses TeamNewPipe NewPlayer UI exclusively (no parallel player UI).
+  // Media3 UI intentionally omitted from :app: Curio uses vendored TeamNewPipe NewPlayer UI exclusively (no parallel player UI).
   // implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.database)
   implementation(libs.androidx.media3.datasource.okhttp)

@@ -129,4 +129,14 @@ interface HackerTubeDao {
         """,
     )
     suspend fun getVideosForTopic(topicId: String, limit: Int = 200): List<ContentItemEntity>
+
+    @Query(
+        """
+        SELECT ci.* FROM content_items ci
+        WHERE LOWER(COALESCE(ci.areaName, '')) = LOWER(:areaName)
+        ORDER BY COALESCE(ci.recommendationScore, 0.0) DESC, COALESCE(ci.lastMentionedAtEpochMs, ci.savedAtEpochMs) DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getVideosForArea(areaName: String, limit: Int = 250): List<ContentItemEntity>
 }

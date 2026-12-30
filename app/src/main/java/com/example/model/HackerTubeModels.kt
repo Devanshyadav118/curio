@@ -23,6 +23,126 @@ data class HackerTubeMention(
     val mentionedAtEpochMs: Long? = null,
 )
 
+data class HackerTubePlaylistSummary(
+    val slug: String,
+    val title: String,
+    val pitch: String,
+    val tier: String = "deep",
+    val kind: String? = null,
+    val minutes: Int = 0,
+    val count: Int = 0,
+    val coverVideoIds: List<String> = emptyList(),
+)
+
+data class HackerTubePlaylistItem(
+    val item: ContentItem,
+    val note: String? = null,
+)
+
+data class HackerTubePlaylistDetail(
+    val slug: String,
+    val title: String,
+    val tier: String = "deep",
+    val pitch: String = "",
+    val intro: String = "",
+    val minutes: Int = 0,
+    val videos: List<HackerTubePlaylistItem> = emptyList(),
+)
+
+data class HackerTubeStats(
+    val videos: Int,
+    val comments: Int,
+    val recommenders: Int,
+    val firstYear: String? = null,
+    val lastYear: String? = null,
+    val areas: Int = 0,
+    val categories: Int = 0,
+)
+
+/**
+ * Filter and sort options matching `https://hackertube.org` query parameters.
+ * Empty values mean unfiltered / default ordering.
+ */
+data class HackerTubeFilterState(
+    val date: String = "",
+    val type: String = "",
+    val duration: String = "",
+    val gemsOnly: Boolean = false,
+    val evergreenOnly: Boolean = false,
+    val sort: String = "",
+) {
+    val hasActiveFilters: Boolean
+        get() = date.isNotBlank() ||
+            type.isNotBlank() ||
+            duration.isNotBlank() ||
+            gemsOnly ||
+            evergreenOnly ||
+            sort.isNotBlank()
+
+    val activeCount: Int
+        get() = listOf(
+            date.isNotBlank(),
+            type.isNotBlank(),
+            duration.isNotBlank(),
+            gemsOnly,
+            evergreenOnly,
+            sort.isNotBlank(),
+        ).count { it }
+
+    companion object {
+        val DATE_OPTIONS = listOf(
+            "year" to "Past year",
+            "2020s" to "2020s",
+            "2010s" to "2010s",
+            "2000s" to "2000s",
+        )
+        val TYPE_OPTIONS = listOf(
+            "talk" to "Talk",
+            "lecture" to "Lecture",
+            "explainer" to "Explainer",
+            "tutorial" to "Tutorial",
+            "documentary" to "Documentary",
+            "interview" to "Interview",
+            "demo" to "Demo",
+            "commentary" to "Commentary",
+            "comedy" to "Comedy",
+            "music" to "Music",
+        )
+        val DURATION_OPTIONS = listOf(
+            "short" to "Under 4 min",
+            "medium" to "4–20 min",
+            "long" to "20–60 min",
+            "xlong" to "Over 1 hour",
+        )
+        val SORT_OPTIONS = listOf(
+            "" to "Best first",
+            "recent" to "Recently recommended",
+            "date" to "Upload date",
+            "old" to "Oldest first",
+            "views" to "View count",
+            "liked" to "Like ratio",
+            "hn" to "Most recommended",
+        )
+    }
+}
+
+object HackerTubeStances {
+    fun displayLabel(raw: String?): String? = when (raw?.trim()?.lowercase()) {
+        "strong_rec", "strong" -> "Strongly recommends"
+        "rec", "endorsement" -> "Recommends"
+        "reference", "cite" -> "Cites"
+        "joke" -> "Joke"
+        "critical" -> "Critical"
+        null, "" -> null
+        else -> raw.replace('_', ' ').replaceFirstChar(Char::uppercase)
+    }
+
+    /** Formats HackerTube's `[VIDEO]` and `[LINK]` comment markers for readable display. */
+    fun formatCommentText(raw: String): String =
+        raw.replace("[VIDEO]", "▶ this video")
+            .replace("[LINK]", "link")
+}
+
 data class DatasetImportState(
     val sourceId: String,
     val status: String = STATUS_IDLE,

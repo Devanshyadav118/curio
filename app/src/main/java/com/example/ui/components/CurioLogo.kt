@@ -15,14 +15,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 
 /**
- * Original Curio geometric rounded-diamond prism + play mark (distinct from YouTube's logo).
+ * Original geometric rounded-diamond prism + play mark.
  */
 @Composable
 fun CurioLogoMark(
@@ -30,10 +32,11 @@ fun CurioLogoMark(
     size: Dp = 28.dp,
     accentColor: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val appName = stringResource(R.string.app_name)
     Canvas(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Curio logo" },
+            .semantics { contentDescription = "$appName logo" },
     ) {
         val w = this.size.width
         val h = this.size.height
@@ -63,6 +66,7 @@ fun CurioWordmark(
     modifier: Modifier = Modifier,
     showTagline: Boolean = false,
 ) {
+    val appName = stringResource(R.string.app_name)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -70,7 +74,7 @@ fun CurioWordmark(
     ) {
         CurioLogoMark(size = 26.dp)
         Text(
-            text = "Curio",
+            text = appName,
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
         )

@@ -280,8 +280,8 @@ class HackerTubeZipImporter(
                             val line = reader.readLine() ?: break
                             val trimmed = line.trim()
                             if (trimmed.isEmpty()) continue
-                            val item = try {
-                                HackerTubeApiClient.parseVideoObject(
+                            val parsed = try {
+                                HackerTubeApiClient.parseVideoWithMetadata(
                                     obj = JSONObject(trimmed),
                                     sourceId = sourceId,
                                     nowEpochMs = now,
@@ -289,6 +289,7 @@ class HackerTubeZipImporter(
                             } catch (_: Exception) {
                                 null
                             } ?: continue
+                            val item = parsed.item
 
                             // Merge safely so user likes, watch later, dismissals, notes & progress survive updates
                             val existing = contentDao.getById(item.id)
@@ -316,8 +317,13 @@ class HackerTubeZipImporter(
                                 )
                             }
 
-                            item.topicList.forEach { tName ->
-                                topicRefs.add(VideoTopicCrossRef(videoId = item.id, topicId = HackerTubeApiClient.slugify(tName)))
+                            val topicIds = if (parsed.categoryIds.isNotEmpty()) {
+                                parsed.categoryIds
+                            } else {
+                                item.topicList.map { HackerTubeApiClient.slugify(it) }
+                            }
+                            topicIds.distinct().forEach { tId ->
+                                topicRefs.add(VideoTopicCrossRef(videoId = item.id, topicId = tId))
                             }
                             videosCount++
 
@@ -403,7 +409,7 @@ class HackerTubeZipImporter(
                             if (trimmed.isEmpty()) continue
                             val edges = try {
                                 val obj = JSONObject(trimmed)
-                                val srcId = HackerTubeApiClient.firstNonBlank(obj, "video_id", "videoId", "id", "source")
+                                val srcId = HackerTubeApiClient.firstNonBlank(obj, "vid", "video_id", "videoId", "id", "source")
                                 val nested = obj.optJSONArray("related") ?: obj.optJSONArray("neighbors")
                                 when {
                                     srcId != null && nested != null -> HackerTubeApiClient.parseRelatedArray(srcId, nested)
@@ -414,7 +420,7 @@ class HackerTubeZipImporter(
                                                 HackerTubeRelatedEntity(
                                                     videoId = srcId,
                                                     relatedVideoId = dst,
-                                                    score = HackerTubeApiClient.optDoubleNullable(obj, "score", "weight", "similarity"),
+                                                    score = HackerTubeApiClient.optDoubleNullable(obj, "shared_recommenders", "score", "weight", "similarity"),
                                                     rankOrder = obj.optInt("rank", 0),
                                                 ),
                                             )

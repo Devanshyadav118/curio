@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -53,13 +58,17 @@ import com.example.R
 import com.example.model.ContentItem
 import com.example.model.CurioCategories
 import com.example.model.DatasetImportState
+import com.example.model.HackerTubeFilterState
 import com.example.ui.components.ActiveSessionBar
 import com.example.ui.components.CurioWordmark
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.Formatters
+import com.example.ui.components.HackerTubeFilterSheet
 import com.example.ui.components.VideoFeedRow
 import com.example.ui.viewmodel.CurioMainUiState
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -84,8 +93,11 @@ fun HomeScreen(
     onOpenSessionSetup: () -> Unit,
     onTogglePauseSession: () -> Unit,
     onEndSession: () -> Unit,
+    onHomeFiltersChange: (HackerTubeFilterState) -> Unit = {},
+    onImportFullDataset: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     val ranked = uiState.homeRankedItems
     val visibleItems = ranked.take(uiState.homePageLimit)
     val hasMore = ranked.size > visibleItems.size
@@ -102,11 +114,11 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
         ) {
-            // Top bar: Curio logo + Refresh + Add + Inbox + Settings
+            // Top bar: Curio logo + Refresh + Session Timer + Add + Inbox + Settings
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CurioWordmark(modifier = Modifier.weight(1f))
@@ -127,6 +139,20 @@ fun HomeScreen(
                             tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
+                }
+                IconButton(
+                    onClick = onOpenSessionSetup,
+                    modifier = Modifier.testTag("home_start_session_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = stringResource(R.string.action_start_session),
+                        tint = if (uiState.activeSession != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
+                    )
                 }
                 IconButton(
                     onClick = onOpenAddSheet,
@@ -201,7 +227,7 @@ fun HomeScreen(
                     .testTag("home_search_input"),
             )
 
-            // Filter chips: For You | Recent | Longs | real topics
+            // Filter pill + dynamic active chip + For You | Recent | Longs | real categories
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -209,11 +235,54 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                uiState.availableCategories.forEach { topic ->
-                    val selected = uiState.selectedCategory == topic
+                val activeFilterCount = uiState.homeFilters.activeCount
+                FilterChip(
+                    selected = activeFilterCount > 0,
+                    onClick = { showFilterSheet = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = {
+                        Text(
+                            if (activeFilterCount > 0) {
+                                "${stringResource(R.string.filters_button)} ($activeFilterCount)"
+                            } else {
+                                stringResource(R.string.filters_button)
+                            },
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    border = null,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.testTag("home_filters_button"),
+                )
+                val baseChips = uiState.availableCategories
+                val chipList = if (uiState.selectedCategory != CurioCategories.FOR_YOU &&
+                    baseChips.none { it.equals(uiState.selectedCategory, ignoreCase = true) }
+                ) {
+                    CurioCategories.COLLECTION_CHIPS + uiState.selectedCategory +
+                        baseChips.filterNot { it in CurioCategories.COLLECTION_CHIPS }
+                } else {
+                    baseChips
+                }
+                chipList.forEach { topic ->
+                    val selected = uiState.selectedCategory.equals(topic, ignoreCase = true)
                     FilterChip(
                         selected = selected,
-                        onClick = { onCategorySelected(topic) },
+                        onClick = {
+                            onCategorySelected(
+                                if (selected && topic != CurioCategories.FOR_YOU) CurioCategories.FOR_YOU else topic,
+                            )
+                        },
                         label = { Text(topic) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -228,6 +297,12 @@ fun HomeScreen(
                 }
             }
 
+            if (uiState.isLoadingHomeFilter) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             when {
@@ -296,6 +371,44 @@ fun HomeScreen(
                                     }
                                 }
                             }
+                        } else if (uiState.allItems.isNotEmpty() &&
+                            !isImporting &&
+                            uiState.siteStats != null &&
+                            uiState.allItems.size < (uiState.siteStats.videos * 0.8).toInt()
+                        ) {
+                            item(key = "home_partial_catalog_banner") {
+                                val fmtTotal = NumberFormat.getNumberInstance(Locale.US).format(uiState.siteStats.videos)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 12.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.discover_partial_catalog_banner,
+                                                uiState.allItems.size,
+                                                fmtTotal,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = onImportFullDataset,
+                                            modifier = Modifier.testTag("home_load_full_catalog_button"),
+                                        ) {
+                                            Text(stringResource(R.string.discover_load_full_catalog))
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         // Non-blocking error/retry banner when cached Room items are already visible
@@ -312,62 +425,18 @@ fun HomeScreen(
                             }
                         }
 
-                        // Active Session Bar OR compact Intentional Session launcher
-                        item(key = "session_banner") {
-                            if (uiState.activeSession != null) {
+                        // Active Session Bar shown only while a timed session is running
+                        val activeSession = uiState.activeSession
+                        if (activeSession != null) {
+                            item(key = "session_banner") {
                                 ActiveSessionBar(
-                                    session = uiState.activeSession,
+                                    session = activeSession,
                                     onTogglePause = onTogglePauseSession,
                                     onEndSession = onEndSession,
                                     modifier = Modifier
                                         .padding(horizontal = 16.dp)
                                         .padding(bottom = 12.dp),
                                 )
-                            } else if (uiState.allItems.isNotEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .padding(bottom = 14.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Timer,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(horizontal = 10.dp),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.home_session_prompt),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.home_session_sub),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = onOpenSessionSetup,
-                                            modifier = Modifier.testTag("home_start_session_button"),
-                                        ) {
-                                            Text(stringResource(R.string.action_start_session))
-                                        }
-                                    }
-                                }
                             }
                         }
 
@@ -465,6 +534,15 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showFilterSheet) {
+        HackerTubeFilterSheet(
+            filters = uiState.homeFilters,
+            onFiltersChange = onHomeFiltersChange,
+            onDismiss = { showFilterSheet = false },
+            showSort = true,
+        )
     }
 }
 

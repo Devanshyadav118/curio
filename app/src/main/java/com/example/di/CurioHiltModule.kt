@@ -1,7 +1,13 @@
 package com.example.di
 
+import android.app.Application
 import android.content.Context
+import androidx.annotation.OptIn
+import androidx.core.graphics.drawable.IconCompat
+import androidx.media3.common.util.UnstableApi
 import androidx.room.Room
+import com.example.BuildConfig
+import com.example.MainActivity
 import com.example.data.download.AdaptiveDownloadBridge
 import com.example.data.download.AdaptiveDownloadScheduler
 import com.example.data.download.Media3AdaptiveDownloadScheduler
@@ -12,7 +18,9 @@ import com.example.data.local.FeedSourceDao
 import com.example.data.local.HackerTubeDao
 import com.example.data.local.PlaylistDao
 import com.example.data.local.PreferencesRepository
-import com.example.BuildConfig
+import com.example.data.player.CurioExoPlayerFactory
+import com.example.data.player.CurioMediaRepository
+import com.example.data.player.CurioPlayerCoordinator
 import com.example.data.remote.HackerTubeApiClient
 import com.example.data.remote.HackerTubeDatasetSource
 import com.example.data.remote.HackerTubeEndpointConfig
@@ -33,13 +41,16 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import net.newpipe.newplayer.NewPlayer
+import net.newpipe.newplayer.NewPlayerImpl
+import net.newpipe.newplayer.exoplayer.ExoPlayerController
 import okhttp3.OkHttpClient
 import javax.inject.Named
 import javax.inject.Singleton
 
 /**
  * Application-scoped Hilt graph wiring Curio's Room v5 catalogue, live-API-first HackerTube
- * client + official dataset importer, NewPipeExtractor resolver, and NewPlayer composite hook.
+ * client + official dataset importer, NewPipeExtractor resolver, and vendored TeamNewPipe NewPlayer.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -204,6 +215,67 @@ object CurioHiltModule {
         hackerTubeApiClient = hackerTubeApiClient,
         hackerTubeZipImporter = hackerTubeZipImporter,
     )
+
+    @Provides
+    @Singleton
+    fun provideCurioMediaRepository(
+        curioRepository: CurioRepository,
+        videoStreamExtractor: VideoStreamExtractor,
+    ): CurioMediaRepository = CurioMediaRepository(
+        curioRepository = curioRepository,
+        videoStreamExtractor = videoStreamExtractor,
+    )
+
+    @Provides
+    @Singleton
+    fun provideCurioPlayerCoordinator(
+        @ApplicationContext context: Context,
+        curioRepository: CurioRepository,
+        curioMediaRepository: CurioMediaRepository,
+    ): CurioPlayerCoordinator = CurioPlayerCoordinator(
+        appContext = context,
+        curioRepository = curioRepository,
+        curioMediaRepository = curioMediaRepository,
+    )
+
+    @OptIn(UnstableApi::class)
+    @Provides
+    @Singleton
+    fun provideExoPlayerController(
+        @ApplicationContext context: Context,
+        okHttpClient: OkHttpClient,
+        adaptiveDownloadBridge: AdaptiveDownloadBridge,
+    ): ExoPlayerController = ExoPlayerController(
+        context = context,
+        exoPlayerFactory = CurioExoPlayerFactory(
+            okHttpClient = okHttpClient,
+            cacheDataSourceFactory = adaptiveDownloadBridge.cacheDataSourceFactory,
+        ),
+    )
+
+    @OptIn(UnstableApi::class)
+    @Provides
+    @Singleton
+    fun provideNewPlayer(
+        app: Application,
+        exoPlayerController: ExoPlayerController,
+        curioMediaRepository: CurioMediaRepository,
+        coordinator: CurioPlayerCoordinator,
+    ): NewPlayer {
+        val player = NewPlayerImpl(
+            app = app,
+            exoPlayerController = exoPlayerController,
+            playerActivityClass = MainActivity::class.java,
+            repository = curioMediaRepository,
+            notificationIcon = IconCompat.createWithResource(
+                app,
+                net.newpipe.newplayer.R.drawable.new_player_tiny_icon,
+            ),
+            rescueStreamFault = coordinator::handleStreamFault,
+        )
+        coordinator.attach(player)
+        return player
+    }
 }
 
 @EntryPoint

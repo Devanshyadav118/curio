@@ -4,6 +4,7 @@ import com.example.data.remote.HackerTubeApiClient
 import com.example.data.remote.HackerTubeEndpointConfig
 import com.example.data.remote.HackerTubeRateLimitException
 import com.example.model.ContentSourceType
+import com.example.model.HackerTubeFilterState
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -37,26 +38,35 @@ class HackerTubeApiClientTest {
             .build()
 
     @Test
-    fun fetchFeed_passesSignalsAndParsesMetadata() = runTest {
+    fun fetchFeed_passesLiveSignalsAndParsesRealSchema() = runTest {
         var capturedUrl = ""
         val payload = """
-            {
-              "has_more": true,
-              "next_cursor": "p2",
-              "videos": [
-                {
-                  "video_id": "dQw4w9WgXcQ",
-                  "title": "Modern Compilers",
-                  "channel": "CS Talks",
-                  "why_hn_likes_it": "Clear walkthrough of SSA form.",
-                  "mention_count": 14,
-                  "score": 8.5,
-                  "area": "Systems",
-                  "topics": ["Compilers", "LLVM"],
-                  "duration_seconds": 3700
-                }
-              ]
-            }
+            [
+              {
+                "vid": "VMj-3S1tku0",
+                "title": "The spelled-out intro to neural networks and backpropagation: building micrograd",
+                "channel": "Andrej Karpathy",
+                "published": "2022-08-16T22:44:26Z",
+                "duration_s": 8752,
+                "views": 4375627,
+                "why_hn": "HN treats it as the best starting point for understanding backprop.",
+                "tags": ["micrograd", "autograd", "neural networks"],
+                "categories": [
+                  {
+                    "id": "machine-learning",
+                    "name": "Machine learning & deep learning",
+                    "area": "ai-data",
+                    "area_name": "AI, Machine Learning & Data"
+                  }
+                ],
+                "hn": {
+                  "mentions": 18,
+                  "recommenders": 15,
+                  "last_rec": "2026-07"
+                },
+                "score": 19.5
+              }
+            ]
         """.trimIndent()
 
         val api = HackerTubeApiClient(
@@ -68,48 +78,51 @@ class HackerTubeApiClientTest {
         )
 
         val result = api.fetchFeed(
-            limit = 25,
+            limit = 36,
             offset = 0,
             likedIds = listOf("abc12345678"),
             watchedIds = listOf("xyz98765432"),
             dismissedIds = listOf("bad11112222"),
-            topic = "Compilers",
         )
         assertTrue(result.isSuccess)
         assertTrue(capturedUrl.contains("/api/feed"))
-        assertTrue(capturedUrl.contains("topic=Compilers"))
-        assertTrue(capturedUrl.contains("liked=abc12345678"))
-        assertTrue(capturedUrl.contains("watched=xyz98765432"))
-        assertTrue(capturedUrl.contains("dismissed=bad11112222"))
+        assertTrue(capturedUrl.contains("n=36"))
+        assertTrue(capturedUrl.contains("like=abc12345678"))
+        assertTrue(capturedUrl.contains("seen=xyz98765432"))
+        assertTrue(capturedUrl.contains("dislike=bad11112222"))
 
         val page = result.getOrThrow()
-        assertTrue(page.hasMore)
-        assertEquals("p2", page.nextCursor)
         assertEquals(1, page.items.size)
         val item = page.items.first()
+        assertEquals("VMj-3S1tku0", item.id)
         assertEquals(ContentSourceType.HACKERTUBE, item.sourceType)
-        assertEquals("Clear walkthrough of SSA form.", item.whyHnLikesIt)
-        assertEquals(14, item.mentionCount)
-        assertEquals("Systems", item.areaName)
-        assertEquals(listOf("Compilers", "LLVM"), item.topicList)
+        assertEquals("HN treats it as the best starting point for understanding backprop.", item.whyHnLikesIt)
+        assertEquals(18, item.mentionCount)
+        assertEquals("AI, Machine Learning & Data", item.areaName)
+        assertEquals("Machine learning & deep learning", item.category)
+        assertTrue(item.topicList.contains("micrograd"))
+        assertTrue(item.topicList.contains("Machine learning & deep learning"))
+        assertEquals(listOf("machine-learning"), page.categoryIdsByItemId["VMj-3S1tku0"])
+        assertEquals(8_752_000L, item.durationMs)
         assertTrue(item.isConfirmedLongForm)
+        assertNotNull(item.publishedAtEpochMs)
+        assertNotNull(item.lastMentionedAtEpochMs)
     }
 
     @Test
-    fun fetchBrowseTopics_parsesAreasAndTopicsHierarchy() = runTest {
+    fun fetchBrowseTopics_parsesLiveAreasWithCategoriesArray() = runTest {
         val payload = """
-            {
-              "areas": [
-                {
-                  "id": "ai",
-                  "name": "AI & ML",
-                  "topics": [
-                    {"id": "transformers", "name": "Transformers", "video_count": 42},
-                    "Reinforcement Learning"
-                  ]
-                }
-              ]
-            }
+            [
+              {
+                "id": "ai-data",
+                "name": "AI, Machine Learning & Data",
+                "count": 718,
+                "categories": [
+                  {"id": "machine-learning", "name": "Machine learning & deep learning", "count": 210},
+                  {"id": "llms", "name": "LLMs & transformers", "count": 180}
+                ]
+              }
+            ]
         """.trimIndent()
 
         val api = HackerTubeApiClient(
@@ -119,9 +132,117 @@ class HackerTubeApiClientTest {
 
         val topics = api.fetchBrowseTopics().getOrThrow()
         assertEquals(2, topics.size)
-        assertEquals("AI & ML", topics[0].areaName)
-        assertEquals(42, topics[0].videoCount)
-        assertEquals("Reinforcement Learning", topics[1].name)
+        assertEquals("machine-learning", topics[0].id)
+        assertEquals("ai-data", topics[0].areaId)
+        assertEquals("AI, Machine Learning & Data", topics[0].areaName)
+        assertEquals(210, topics[0].videoCount)
+        assertEquals("LLMs & transformers", topics[1].name)
+    }
+
+    @Test
+    fun fetchList_sendsExactHackerTubeQueryParams() = runTest {
+        var capturedUrl = ""
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req ->
+                capturedUrl = req.url.toString()
+                jsonResponse(req, "[]")
+            },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+        api.fetchList(
+            catId = "machine-learning",
+            filters = HackerTubeFilterState(
+                date = "2020s",
+                type = "lecture",
+                duration = "xlong",
+                gemsOnly = true,
+                evergreenOnly = true,
+                sort = "recent",
+            ),
+            limit = 40,
+            offset = 0,
+        ).getOrThrow()
+
+        assertTrue(capturedUrl.contains("cat=machine-learning"))
+        assertTrue(capturedUrl.contains("date=2020s"))
+        assertTrue(capturedUrl.contains("type=lecture"))
+        assertTrue(capturedUrl.contains("dur=xlong"))
+        assertTrue(capturedUrl.contains("gems=1"))
+        assertTrue(capturedUrl.contains("evergreen=1"))
+        assertTrue(capturedUrl.contains("sort=recent"))
+        assertTrue(capturedUrl.contains("n=40"))
+    }
+
+    @Test
+    fun fetchVideoDetail_usesVidParamAndParsesComments() = runTest {
+        var capturedUrl = ""
+        val payload = """
+            {
+              "video": {"vid": "fNk_zzaMoSs", "title": "Vectors", "channel": "3Blue1Brown", "duration_s": 592},
+              "comments": [
+                {"id": 18679785, "author": "alice", "ym": "2018-12", "stance": "strong_rec", "text": "Watch [VIDEO] now."}
+              ]
+            }
+        """.trimIndent()
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req ->
+                capturedUrl = req.url.toString()
+                jsonResponse(req, payload)
+            },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+
+        val detail = api.fetchVideoDetail("fNk_zzaMoSs").getOrThrow()
+        assertTrue(capturedUrl.contains("vid=fNk_zzaMoSs"))
+        assertEquals("Vectors", detail.item?.title)
+        assertEquals(1, detail.mentions.size)
+        assertEquals("alice", detail.mentions.first().author)
+        assertEquals("strong_rec", detail.mentions.first().stance)
+        assertEquals("https://news.ycombinator.com/item?id=18679785", detail.mentions.first().hnUrl)
+        assertNotNull(detail.mentions.first().mentionedAtEpochMs)
+    }
+
+    @Test
+    fun fetchPlaylistsAndStats_parseLiveResponses() = runTest {
+        val playlistsPayload = """
+            [
+              {
+                "slug": "hn-canon",
+                "title": "The HN canon",
+                "pitch": "Ten essential talks.",
+                "tier": "start",
+                "minutes": 392,
+                "count": 10,
+                "cover": ["jbkSRLYSojo", "fNk_zzaMoSs"]
+              }
+            ]
+        """.trimIndent()
+        val statsPayload = """
+            {"videos": 6454, "comments": 39834, "recommenders": 15041, "first_year": "2007", "last_year": "2026", "areas": 16, "categories": 150}
+        """.trimIndent()
+
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req ->
+                if (req.url.encodedPath.endsWith("/playlists")) {
+                    jsonResponse(req, playlistsPayload)
+                } else {
+                    jsonResponse(req, statsPayload)
+                }
+            },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+
+        val pls = api.fetchPlaylists().getOrThrow()
+        assertEquals(1, pls.size)
+        assertEquals("hn-canon", pls.first().slug)
+        assertEquals("start", pls.first().tier)
+        assertEquals(392, pls.first().minutes)
+
+        val stats = api.fetchStats().getOrThrow()
+        assertEquals(6454, stats.videos)
+        assertEquals(39834, stats.comments)
+        assertEquals(16, stats.areas)
+        assertEquals(150, stats.categories)
     }
 
     @Test
@@ -152,7 +273,7 @@ class HackerTubeApiClientTest {
             config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
         )
 
-        val rateLimited = api.fetchList(sort = "recent")
+        val rateLimited = api.fetchList(filters = HackerTubeFilterState(sort = "recent"))
         assertTrue(rateLimited.isFailure)
         val ex = rateLimited.exceptionOrNull() as? HackerTubeRateLimitException
         assertNotNull(ex)
@@ -164,15 +285,20 @@ class HackerTubeApiClientTest {
     }
 
     @Test
-    fun fetchRelated_returnsEdgesExcludingSelf() = runTest {
+    fun fetchRelated_usesVidParamAndReturnsEdgesExcludingSelf() = runTest {
+        var capturedUrl = ""
         val payload = """
-            {"videos":[{"video_id":"abcDEF12345","title":"Self"},{"video_id":"xyzUVW98765","title":"Neighbor","score":0.91}]}
+            [{"vid":"abcDEF12345","title":"Self"},{"vid":"xyzUVW98765","title":"Neighbor","score":0.91}]
         """.trimIndent()
         val api = HackerTubeApiClient(
-            baseClient = fakeClient { req -> jsonResponse(req, payload) },
+            baseClient = fakeClient { req ->
+                capturedUrl = req.url.toString()
+                jsonResponse(req, payload)
+            },
             config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
         )
         val (items, edges) = api.fetchRelated("abcDEF12345").getOrThrow()
+        assertTrue(capturedUrl.contains("vid=abcDEF12345"))
         assertEquals(2, items.size)
         assertEquals(1, edges.size)
         assertEquals("xyzUVW98765", edges.first().relatedVideoId)
