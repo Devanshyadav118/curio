@@ -26,7 +26,7 @@ val CurioDarkSurface = Color(0xFF181B21)
 val CurioDarkSurfaceHigh = Color(0xFF22262E)
 val CurioDarkSurfaceHighest = Color(0xFF2D333E)
 val CurioDarkDivider = Color(0xFF272C35)
-val CurioDarkOutline = Color(0xFF3A414E)
+val CurioDarkOutline = Color(0xFF7B879B)
 val CurioDarkInk = Color(0xFFF2F4F7)
 val CurioDarkInkMuted = Color(0xFF9EA6B2)
 

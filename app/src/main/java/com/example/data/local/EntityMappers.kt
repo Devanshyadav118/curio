@@ -46,6 +46,16 @@ fun ContentItemEntity.toDomain(): ContentItem = ContentItem(
     topicsCsv = topicsCsv,
     areaName = areaName,
     isLongForm = isLongForm,
+    reason = reason,
+    contentTypeLabel = contentTypeLabel,
+    level = level,
+    shelfLife = shelfLife,
+    likesCount = likesCount,
+    recommendersCount = recommendersCount,
+    recMonths = recMonths,
+    firstRecYear = firstRecYear,
+    lastRecYear = lastRecYear,
+    quoteText = quoteText,
 )
 
 fun ContentItem.toEntity(): ContentItemEntity = ContentItemEntity(
@@ -86,6 +96,16 @@ fun ContentItem.toEntity(): ContentItemEntity = ContentItemEntity(
     topicsCsv = topicsCsv,
     areaName = areaName,
     isLongForm = isLongForm,
+    reason = reason,
+    contentTypeLabel = contentTypeLabel,
+    level = level,
+    shelfLife = shelfLife,
+    likesCount = likesCount,
+    recommendersCount = recommendersCount,
+    recMonths = recMonths,
+    firstRecYear = firstRecYear,
+    lastRecYear = lastRecYear,
+    quoteText = quoteText,
 )
 
 fun HackerTubeTopicEntity.toDomain() = com.example.model.HackerTubeTopic(
@@ -95,6 +115,18 @@ fun HackerTubeTopicEntity.toDomain() = com.example.model.HackerTubeTopic(
     areaName = areaName,
     description = description,
     videoCount = videoCount,
+    areaCount = areaCount,
+)
+
+fun HackerTubePlaylistEntity.toSummary() = com.example.model.HackerTubePlaylistSummary(
+    slug = slug,
+    title = title,
+    pitch = pitch,
+    tier = tier,
+    kind = kind,
+    minutes = minutes,
+    count = videoCount,
+    coverVideoIds = coverVideoIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
 )
 
 fun HackerTubeMentionEntity.toDomain() = com.example.model.HackerTubeMention(
@@ -124,6 +156,11 @@ fun DatasetImportStateEntity.toDomain() = com.example.model.DatasetImportState(
     lastCompletedAtEpochMs = lastCompletedAtEpochMs,
     lastError = lastError,
     activeBackend = activeBackend,
+    manifestGenerated = manifestGenerated,
+    manifestVideos = manifestVideos,
+    manifestMentions = manifestMentions,
+    manifestZipBytes = manifestZipBytes,
+    newlyAddedVideos = newlyAddedVideos,
 )
 
 fun FeedSourceEntity.toDomain(): FeedSource = FeedSource(

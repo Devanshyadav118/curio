@@ -68,14 +68,20 @@ sealed interface ResolvedStreamBundle {
     data class ExternalOnly(
         val canonicalUrl: String,
         val reason: String,
+        val category: PlaybackErrorCategory = PlaybackErrorCategory.UNAVAILABLE_DELETED,
+        val technicalDetails: String? = null,
     ) : ResolvedStreamBundle
 
     data class Restricted(
         val canonicalUrl: String,
         val reason: String,
+        val category: PlaybackErrorCategory = PlaybackErrorClassifier.classifyText(reason),
+        val technicalDetails: String? = null,
     ) : ResolvedStreamBundle
 
     data class Unavailable(
         val reason: String,
+        val category: PlaybackErrorCategory = PlaybackErrorClassifier.classifyText(reason),
+        val technicalDetails: String? = null,
     ) : ResolvedStreamBundle
 }

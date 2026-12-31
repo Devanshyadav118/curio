@@ -7,11 +7,13 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import com.example.data.auth.YouTubeCookieParser
 import com.example.data.remote.RssFeedSource
 import com.example.data.remote.VideoStreamExtractor
 import com.example.data.repository.CurioRepository
 import com.example.model.ContentItem
 import com.example.model.DownloadStatus
+import com.example.model.PlaybackErrorCategory
 import com.example.model.ResolvedStreamBundle
 import com.example.model.StreamBundle
 import kotlinx.coroutines.flow.first
@@ -21,15 +23,20 @@ import java.io.IOException
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
+data class PlaybackErrorDetail(
+    val category: PlaybackErrorCategory,
+    val message: String,
+    val technicalDetails: String? = null,
+    val canonicalUrl: String? = null,
+)
+
 /**
  * Curio's implementation of TeamNewPipe NewPlayer's [MediaRepository] contract.
  *
  * - Maps stable `ContentItem.id` keys uniformly across Room, queues, downloads, and NewPlayer.
  * - Routes local/offline files, DASH MPD, HLS, separate merged video+audio pairs, and muxed MP4
  *   fallback explicitly through [CurioStreamRouting].
- * - Manages its own expiry-aware [StreamBundle] cache so expired YouTube URLs are never served
- *   indefinitely and [invalidate] forces fresh extraction during `rescueStreamFault`.
- * - Returns `null` for [getPreviewThumbnail] (no fabricated preview collages).
+ * - Manages its own expiry-aware [StreamBundle] cache and rich [PlaybackErrorDetail] diagnostics.
  */
 class CurioMediaRepository(
     private val curioRepository: CurioRepository,
@@ -39,11 +46,15 @@ class CurioMediaRepository(
     private val bundleCache = ConcurrentHashMap<String, StreamBundle>()
     private val muxedFallbackFlags = ConcurrentHashMap<String, Boolean>()
     private val lastErrors = ConcurrentHashMap<String, String>()
+    private val lastErrorDetails = ConcurrentHashMap<String, PlaybackErrorDetail>()
 
     fun lastErrorFor(item: String): String? = lastErrors[item]
 
+    fun lastErrorDetailFor(item: String): PlaybackErrorDetail? = lastErrorDetails[item]
+
     fun clearError(item: String) {
         lastErrors.remove(item)
+        lastErrorDetails.remove(item)
     }
 
     fun invalidate(item: String, forceMuxedFallback: Boolean = false) {
@@ -55,7 +66,36 @@ class CurioMediaRepository(
         }
     }
 
+    /**
+     * Clears cached extracted stream bundles and errors across all items (e.g. when the YouTube
+     * account session changes on sign-in, cookie override, or sign-out).
+     */
+    fun invalidateAll() {
+        bundleCache.clear()
+        muxedFallbackFlags.clear()
+        lastErrors.clear()
+        lastErrorDetails.clear()
+    }
+
     fun isUsingMuxedFallback(item: String): Boolean = muxedFallbackFlags[item] == true
+
+    private fun recordError(
+        item: String,
+        category: PlaybackErrorCategory,
+        reason: String,
+        technicalDetails: String? = null,
+        canonicalUrl: String? = null,
+    ) {
+        val safeReason = YouTubeCookieParser.redactSensitiveText(reason)
+        val safeDetails = technicalDetails?.let { YouTubeCookieParser.redactSensitiveText(it) }
+        lastErrors[item] = safeReason
+        lastErrorDetails[item] = PlaybackErrorDetail(
+            category = category,
+            message = safeReason,
+            technicalDetails = safeDetails,
+            canonicalUrl = canonicalUrl,
+        )
+    }
 
     @OptIn(UnstableApi::class)
     override suspend fun getMetaInfo(item: String): MediaMetadata {
@@ -81,7 +121,7 @@ class CurioMediaRepository(
     }
 
     override suspend fun getMediaItem(item: String): MediaItem {
-        lastErrors.remove(item)
+        clearError(item)
         val contentItem = curioRepository.getItemById(item)
             ?: throw IOException("Content item not found: $item")
 
@@ -137,15 +177,33 @@ class CurioMediaRepository(
                     resolved.bundle
                 }
                 is ResolvedStreamBundle.Restricted -> {
-                    lastErrors[item] = resolved.reason
+                    recordError(
+                        item = item,
+                        category = resolved.category,
+                        reason = resolved.reason,
+                        technicalDetails = resolved.technicalDetails,
+                        canonicalUrl = resolved.canonicalUrl,
+                    )
                     throw IOException(resolved.reason)
                 }
                 is ResolvedStreamBundle.ExternalOnly -> {
-                    lastErrors[item] = resolved.reason
+                    recordError(
+                        item = item,
+                        category = resolved.category,
+                        reason = resolved.reason,
+                        technicalDetails = resolved.technicalDetails,
+                        canonicalUrl = resolved.canonicalUrl,
+                    )
                     throw IOException(resolved.reason)
                 }
                 is ResolvedStreamBundle.Unavailable -> {
-                    lastErrors[item] = resolved.reason
+                    recordError(
+                        item = item,
+                        category = resolved.category,
+                        reason = resolved.reason,
+                        technicalDetails = resolved.technicalDetails,
+                        canonicalUrl = contentItem.canonicalUrl,
+                    )
                     throw IOException(resolved.reason)
                 }
             }
@@ -157,7 +215,12 @@ class CurioMediaRepository(
             preferMuxedFallback = isUsingMuxedFallback(item),
         ) ?: run {
             val msg = "No playable video stream was returned for this item."
-            lastErrors[item] = msg
+            recordError(
+                item = item,
+                category = PlaybackErrorCategory.UNSUPPORTED_MEDIA,
+                reason = msg,
+                canonicalUrl = contentItem.canonicalUrl,
+            )
             throw IOException(msg)
         }
 

@@ -141,7 +141,7 @@ private fun SpeedSelectorPreview() {
         SpeedSelector(
             titleText = R.string.playback_speed,
             minValue = 0.1f,
-            maxValue = 5.0f,
+            maxValue = 3.0f,
             currentValue = 0.90f,
             onValueChange = {}
         )

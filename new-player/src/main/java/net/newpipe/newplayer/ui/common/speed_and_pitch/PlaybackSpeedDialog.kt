@@ -43,7 +43,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,7 +67,7 @@ import net.newpipe.newplayer.uiModel.uiState.NewPlayerUIState
 import net.newpipe.newplayer.uiModel.NewPlayerViewModelDummy
 
 val MIN_SPEEDUP_VALUE = 0.1f
-val MAX_SPEEDUP_VALUE = 5.0f
+val MAX_SPEEDUP_VALUE = 3.0f
 
 val MIN_PITCH_VALUE = 0.1f
 val MAX_PITCH_VALUE = 5.0f
@@ -109,6 +111,10 @@ private fun DialogContent(
     ) {
         Card(
             shape = RoundedCornerShape(15.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
             modifier = Modifier
                 .widthIn(0.dp, 500.dp)
                 .fillMaxWidth(0.95f)
@@ -172,8 +178,17 @@ private fun CheckboxesAndButtonsColumn(
     uiState: NewPlayerUIState, viewModel: InternalNewPlayerViewModel, onDismiss: () -> Unit
 ) {
 
+    val toggleColors = SwitchDefaults.colors(
+        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+        checkedTrackColor = MaterialTheme.colorScheme.primary,
+        checkedBorderColor = MaterialTheme.colorScheme.primary,
+        uncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+        uncheckedTrackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+        uncheckedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+    )
+
     Row(
-        modifier = Modifier.padding(horizontal = 17.dp),
+        modifier = Modifier.padding(horizontal = 17.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -181,19 +196,23 @@ private fun CheckboxesAndButtonsColumn(
             text = stringResource(R.string.detach_pitch_with_description)
         )
         Switch(
-            uiState.playbackSettings.pitchDetached, onCheckedChange = viewModel::onPitchDetachedToggle
+            checked = uiState.playbackSettings.pitchDetached,
+            onCheckedChange = viewModel::onPitchDetachedToggle,
+            colors = toggleColors,
         )
     }
 
     Row(
-        modifier = Modifier.padding(horizontal = 17.dp),
+        modifier = Modifier.padding(horizontal = 17.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             modifier = Modifier.weight(1f), text = stringResource(R.string.fast_forward_on_silence)
         )
         Switch(
-            uiState.playbackSettings.skipSilence, onCheckedChange = viewModel::onSkipSilenceToggle
+            checked = uiState.playbackSettings.skipSilence,
+            onCheckedChange = viewModel::onSkipSilenceToggle,
+            colors = toggleColors,
         )
     }
 

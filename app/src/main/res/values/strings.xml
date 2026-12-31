@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Kestrel</string>
+    <string name="app_name">Curio</string>
     <string name="app_tagline">Feed your curiosity.</string>
 
     <!-- Bottom Navigation (exactly 4) -->
@@ -48,12 +48,16 @@
     <string name="action_inbox">Inbox</string>
     <string name="action_start_session">Start session</string>
     <string name="action_end_session">End session</string>
+    <string name="action_see_all">See all</string>
+    <string name="action_next_track">Next track</string>
     <string name="label_unknown">Unknown</string>
     <string name="label_in_library">In library</string>
     <string name="label_completed">Completed</string>
     <string name="label_external_only">External link</string>
     <string name="label_hn_mentions_single">%1$d HN mention</string>
     <string name="label_hn_mentions_plural">%1$d HN mentions</string>
+    <string name="label_hn_recommenders_single">%1$d HN recommender</string>
+    <string name="label_hn_recommenders_plural">%1$d HN recommenders</string>
 
     <!-- Sources -->
     <string name="source_hackertube">HackerTube</string>
@@ -66,40 +70,42 @@
     <!-- Home -->
     <string name="home_search_hint">Search videos, channels, and topics</string>
     <string name="home_featured_label">Featured</string>
-    <string name="home_syncing_title">Loading HackerTube catalogue…</string>
-    <string name="home_syncing_body">Connecting to HackerTube live API with official ODC-By 1.0 dataset fallback.</string>
+    <string name="home_syncing_title">Loading HackerTube feed…</string>
+    <string name="home_syncing_body">Fetching 36 HackerTube recommendations cleanly as you browse.</string>
     <string name="home_importing_downloading">Downloading official dataset… %1$s</string>
     <string name="home_importing_phase">Importing %1$s (%2$d videos • %3$d topics • %4$d mentions)</string>
     <string name="home_empty_error_title">Could not reach HackerTube</string>
     <string name="home_empty_unconfigured_title">HackerTube dataset unavailable</string>
     <string name="home_empty_unconfigured_body">Retry connecting to HackerTube or inspect the built-in source settings in Discover.</string>
     <string name="home_empty_title">No recommendations loaded yet</string>
-    <string name="home_empty_body">Tap Refresh to connect to HackerTube and import the recommendation catalogue automatically.</string>
+    <string name="home_empty_body">Tap Refresh to connect to HackerTube and load fresh recommendations.</string>
     <string name="home_longs_empty_title">No confirmed 60+ minute videos yet</string>
-    <string name="home_longs_empty_body">The static export omits YouTube video durations. Open any talk to resolve its real duration on demand via NewPipeExtractor, or refresh from the live API.</string>
+    <string name="home_longs_empty_body">Pull or tap Refresh to fetch long talks (&gt; 1 hour) directly from HackerTube.</string>
     <string name="home_filter_empty_title">Nothing matches this filter</string>
-    <string name="home_filter_empty_body">Try another topic chip or clear your search query.</string>
+    <string name="home_filter_empty_body">Try clearing a filter chip or changing your search query.</string>
     <string name="home_session_prompt">Have a few intentional minutes?</string>
     <string name="home_session_sub">Pick a goal and time limit instead of scrolling.</string>
 
     <!-- Discover -->
     <string name="discover_title">Discover</string>
-    <string name="discover_subtitle">Explore the full HackerTube taxonomy, search mentions, and manage sources</string>
+    <string name="discover_subtitle">Browse HackerTube categories, curated playlists, search, and your sources</string>
     <string name="discover_search_hint">Search titles, channels, topics, and HN mentions</string>
-    <string name="discover_search_results">Catalogue results (%1$d)</string>
-    <string name="discover_topics_title">Areas &amp; topics (%1$d)</string>
+    <string name="discover_search_results">Search results (%1$d)</string>
+    <string name="discover_topics_title">Categories (%1$d)</string>
     <string name="discover_all_areas">All areas</string>
+    <string name="discover_categories_subtitle">Every video, sorted into topics by what HN discussed.</string>
+    <string name="discover_playlists_title">Curated playlists (%1$d)</string>
     <string name="discover_curated_title">Today\'s Curated List</string>
-    <string name="discover_curated_empty">Sync HackerTube or add an RSS feed to populate curated picks from real sources.</string>
+    <string name="discover_curated_empty">Refresh HackerTube or add an RSS feed to populate curated picks from real sources.</string>
     <string name="discover_curated_count_single">%1$d item from your sources</string>
     <string name="discover_curated_count_plural">%1$d items from your sources</string>
     <string name="discover_builtin_section_title">Built-in catalogue</string>
     <string name="discover_builtin_badge">Built-in</string>
-    <string name="discover_builtin_hackertube_desc">Live API first with official ODC-By 1.0 archive fallback (hackertube.org/download/hackertube-data.zip).</string>
+    <string name="discover_builtin_hackertube_desc">Incremental live API browsing with manifest-checked ODC-By 1.0 archive updates.</string>
     <string name="discover_builtin_stats">%1$d videos • %2$d topics • %3$d mentions • %4$d related links</string>
     <string name="discover_builtin_backend_api">Backend: Live API</string>
     <string name="discover_builtin_backend_dataset">Backend: Official dataset</string>
-    <string name="discover_builtin_import_full">Import full dataset</string>
+    <string name="discover_builtin_import_full">Check for updates</string>
     <string name="discover_builtin_unconfigured">Using official default archive URL.</string>
     <string name="discover_builtin_configure_url">Dataset URL (advanced)</string>
     <string name="discover_builtin_dialog_title">Override HackerTube dataset URL</string>
@@ -110,7 +116,7 @@
     <string name="discover_inspect_action">Inspect</string>
     <string name="discover_feeds_title">Additional sources</string>
     <string name="discover_feeds_empty">No custom RSS/Atom or dataset feeds added yet.</string>
-    <string name="discover_hackertube_note">Kestrel tries HackerTube\'s live JSON API first and automatically falls back to the published ODC-By 1.0 zip export. You only need this override if using a mirror.</string>
+    <string name="discover_hackertube_note">Curio browses HackerTube\'s live API in batches of 36 videos and checks /api/export before downloading offline updates. You only need this override if using a mirror.</string>
     <string name="discover_add_feed_title">Add source feed</string>
     <string name="discover_feed_name_hint">Source name</string>
     <string name="discover_feed_url_hint">RSS/Atom or JSON/JSONL URL</string>
@@ -127,8 +133,8 @@
     <string name="discover_playlists_subtitle">Curated playlists from what Hacker News recommends, in order.</string>
     <string name="discover_site_stats">%1$s videos • %2$s HN comments • %3$d topics in %4$d areas</string>
     <string name="discover_weak_search_note">No strong matches — showing the closest videos.</string>
-    <string name="discover_partial_catalog_banner">Showing %1$d of %2$s HackerTube videos. Load full catalogue for all topics and HN mentions.</string>
-    <string name="discover_load_full_catalog">Load all</string>
+    <string name="discover_partial_catalog_banner">Showing %1$d of %2$s HackerTube videos. Load full catalogue for offline browse &amp; comments.</string>
+    <string name="discover_load_full_catalog">Sync updates</string>
     <string name="playlist_meta_line">%1$d videos • %2$s</string>
     <string name="filters_button">Filters</string>
     <string name="filters_sheet_title">Filter &amp; sort</string>
@@ -151,13 +157,13 @@
     <string name="library_tab_history">History</string>
     <string name="library_tab_continue">Continue</string>
     <string name="library_tab_saved">All Saved</string>
-    <string name="library_empty_liked">No liked videos yet. Like any recommendation to shape your local For You feed.</string>
-    <string name="library_empty_watch_later">Your Watch Later list is empty. Use the overflow menu on any item to save it here.</string>
+    <string name="library_empty_liked">No liked videos yet. Like any recommendation to shape your For You feed.</string>
+    <string name="library_empty_watch_later">Your Watch Later list is empty. Tap the clock button on any video to save it here.</string>
     <string name="library_empty_inbox">No shared links yet. Share a URL from YouTube, Instagram, Reddit, or your browser into Curio to save it here without opening a social feed.</string>
     <string name="library_empty_playlists">No playlists yet. Create a playlist to organize videos and saved links intentionally.</string>
     <string name="library_empty_history">No playback history yet. Items appear here after you play or open them.</string>
-    <string name="library_empty_continue">Nothing in progress. Partially watched direct or local videos show up here.</string>
-    <string name="library_empty_saved">No saved items yet. Kestrel automatically populates this library from HackerTube.</string>
+    <string name="library_empty_continue">Nothing in progress. Partially watched videos show up here.</string>
+    <string name="library_empty_saved">No cached videos yet. Browse HackerTube or sync catalogue updates in Discover.</string>
     <string name="library_create_playlist">New playlist</string>
     <string name="library_playlist_name_hint">Playlist name</string>
     <string name="library_playlist_count_single">%1$d item</string>
@@ -172,7 +178,7 @@
     <string name="downloads_storage_free">%1$s available on device</string>
     <string name="downloads_storage_unknown">Storage info unavailable</string>
     <string name="downloads_empty_title">No downloads yet</string>
-    <string name="downloads_empty_body">Download permitted progressive MP4/audio files, RSS enclosures, or adaptive HLS/DASH streams (via Media3 DownloadService) for offline use. Kestrel does not bypass YouTube or platform download restrictions.</string>
+    <string name="downloads_empty_body">Download permitted progressive MP4/audio files, RSS enclosures, or adaptive HLS/DASH streams (via Media3 DownloadService) for offline use. Curio does not bypass YouTube or platform download restrictions.</string>
     <string name="downloads_section_active">Active</string>
     <string name="downloads_section_queued">Queued</string>
     <string name="downloads_section_completed">Completed</string>
@@ -193,7 +199,7 @@
     <string name="player_speed_label">Speed</string>
     <string name="player_sleep_timer">Sleep timer</string>
     <string name="player_sleep_off">Off</string>
-    <string name="player_queue_label">Queue</string>
+    <string name="player_queue_label">Queue (%1$d)</string>
     <string name="player_fullscreen">Fullscreen</string>
     <string name="player_pip">Picture-in-picture</string>
     <string name="player_buffering">Buffering…</string>
@@ -207,7 +213,8 @@
     <string name="newplayer_resolving_stream">Loading stream…</string>
     <string name="newplayer_recovering_stream">Refreshing stream…</string>
     <string name="detail_why_hn_likes">Why Hacker News likes it</string>
-    <string name="detail_hn_mentions_title">Hacker News mentions (%1$d)</string>
+    <string name="detail_hn_quote">Notable HN quote</string>
+    <string name="detail_hn_mentions_title">Hacker News comments (%1$d)</string>
     <string name="detail_related_videos">Related videos</string>
 
     <!-- Intentional Session -->
@@ -229,6 +236,8 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_system">System</string>
+    <string name="settings_video_frames">Show video frames instead of thumbnails</string>
+    <string name="settings_video_frames_desc">Replaces clickbait custom YouTube thumbnails with an actual video still (hq2).</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_default_speed">Default playback speed</string>
     <string name="settings_autoplay">Autoplay next item</string>
@@ -237,15 +246,18 @@
     <string name="settings_hide_shorts_desc">Filters known short clips when duration is reported.</string>
     <string name="settings_gestures">Player gestures</string>
     <string name="settings_default_session">Default session length</string>
+    <string name="settings_catalogue_title">Catalogue updates</string>
+    <string name="settings_catalogue_check">Check for catalogue updates</string>
+    <string name="settings_catalogue_up_to_date">Catalogue manifest is up to date</string>
     <string name="settings_recommendations_title">Local recommendations</string>
     <string name="settings_recommendations_signals">%1$d liked • %2$d watched • %3$d dismissed</string>
     <string name="settings_recommendations_desc">All signals stay on your device with no account required. Likes boost matching topics and related videos; watched items demote; dismissed items stay hidden.</string>
     <string name="settings_reset_recommendations">Reset personalization</string>
     <string name="settings_about">Open-source &amp; licensing</string>
-    <string name="settings_about_desc">Kestrel is independent and local-first. HackerTube dataset is ODC-By 1.0 (attributed to HackerTube and open-index/hacker-news); YouTube video rights belong to their creators. See SOURCES_AND_ATTRIBUTION.md and THIRD_PARTY_NOTICES.md.</string>
+    <string name="settings_about_desc">Curio is independent and local-first. HackerTube dataset is ODC-By 1.0 (attributed to HackerTube and open-index/hacker-news); YouTube video rights belong to their creators. See SOURCES_AND_ATTRIBUTION.md and THIRD_PARTY_NOTICES.md.</string>
 
     <!-- Share / Add Sheet -->
-    <string name="add_sheet_title">Add to Kestrel</string>
+    <string name="add_sheet_title">Add to Curio</string>
     <string name="add_sheet_local_title">Pick device video</string>
     <string name="add_sheet_local_desc">Uses the zero-permission system Photo Picker.</string>
     <string name="add_sheet_stream_title">Direct stream URL</string>
@@ -255,4 +267,36 @@
     <string name="add_sheet_probing">Inspecting headers via OkHttp…</string>
     <string name="add_sheet_rss_title">Or subscribe to an RSS / JSON feed in Discover</string>
     <string name="share_saved_toast">Saved shared link to Library Inbox</string>
+
+    <!-- YouTube Account & Authentication -->
+    <string name="action_youtube_account">YouTube account</string>
+    <string name="yt_account_title">YouTube Account</string>
+    <string name="yt_account_subtitle">Sign in to watch age-restricted, members-only, or login-gated videos.</string>
+    <string name="yt_account_signed_out">Signed out</string>
+    <string name="yt_account_signed_in">Signed in to YouTube</string>
+    <string name="yt_account_needs_reauth">Session needs attention</string>
+    <string name="yt_account_invalid_cookies">Invalid or incomplete cookies</string>
+    <string name="yt_account_sign_in_webview">Sign in with YouTube</string>
+    <string name="yt_account_override_cookies">Override Cookies</string>
+    <string name="yt_account_logout_clear">Log out &amp; clear cookies</string>
+    <string name="yt_account_reauth">Sign in again</string>
+    <string name="yt_account_manage">Manage</string>
+    <string name="yt_account_method_webview">Method: WebView sign-in</string>
+    <string name="yt_account_method_override">Method: Manual cookie override</string>
+    <string name="yt_account_webview_title">Sign in to YouTube</string>
+    <string name="yt_account_webview_hint">Sign in using Google / YouTube below. Curio captures session cookies on youtube.com and encrypts them locally with Android Keystore.</string>
+    <string name="yt_account_webview_confirm">Done signing in</string>
+    <string name="yt_account_override_title">Override YouTube Cookies</string>
+    <string name="yt_account_override_desc">Paste cookies exported from youtube.com (must include SAPISID or __Secure-3PAPISID). Stored encrypted on this device and sent only to YouTube.</string>
+    <string name="yt_account_override_hint">SAPISID=…; __Secure-3PAPISID=…; SID=…</string>
+    <string name="yt_account_save_cookies">Save cookies</string>
+    <string name="yt_account_reauth_advisory">If playback still fails after upgrading or switching accounts, log out and clear cookies before signing in again.</string>
+
+    <!-- Non-Skipping Playback Error Controls -->
+    <string name="player_error_paused_hint">Playback paused — your queue position is preserved.</string>
+    <string name="player_error_view_details">View error details</string>
+    <string name="player_error_hide_details">Hide details</string>
+    <string name="player_error_next_manual">Next</string>
+    <string name="player_error_sign_in">Sign in</string>
+    <string name="player_error_reauthenticate">Reauthenticate</string>
 </resources>

@@ -33,10 +33,13 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -44,12 +47,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,6 +80,7 @@ import com.example.R
 import com.example.data.player.CurioPlayerUiState
 import com.example.model.ContentItem
 import com.example.model.HackerTubeMention
+import com.example.model.PlaybackErrorCategory
 import com.example.ui.components.Formatters
 import com.example.ui.theme.CurioDarkColorScheme
 import com.example.ui.theme.CurioLightColorScheme
@@ -115,6 +121,11 @@ fun NewPlayerHostScreen(
     onSelectQueueItem: (ContentItem) -> Unit,
     onOpenRelated: (ContentItem) -> Unit,
     onTopicClick: (String) -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    onDismissError: () -> Unit = {},
+    onOpenYouTubeAuth: () -> Unit = {},
+    isYouTubeSignedIn: Boolean = false,
+    preferVideoFrames: Boolean = false,
 ) {
     val npUiState by newPlayerViewModel.uiState.collectAsStateWithLifecycle()
     val uiMode = npUiState.presentation.uiMode
@@ -128,13 +139,14 @@ fun NewPlayerHostScreen(
         uiMode == UIModeState.AUDIO_CHAPTER_SELECT ||
         uiMode == UIModeState.AUDIO_STREAM_SELECT
 
-    // NewPlayer's VideoPlayerUI uses Surface(color = Color.Black) without explicit contentColor,
-    // which relies on darkColorScheme.surface matching Color.Black so contentColorFor(Color.Black)
-    // resolves to onSurface instead of falling back to the host app's light-theme LocalContentColor.
+    // Force crisp white icons & foreground text inside video player overlays regardless of Light/Dark UI theme
     val playerDarkColorScheme = remember {
         CurioDarkColorScheme.copy(
             background = Color.Black,
             surface = Color.Black,
+            onPrimary = Color.White,
+            onSecondary = Color.White,
+            onTertiary = Color.White,
             onBackground = Color.White,
             onSurface = Color.White,
             onSurfaceVariant = Color.White,
@@ -170,12 +182,16 @@ fun NewPlayerHostScreen(
             color = if (isAudioMode) MaterialTheme.colorScheme.background else Color.Black,
             contentColor = if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
         ) {
-            NewPlayerUI(
-                viewModel = newPlayerViewModel,
-                lightColorScheme = CurioLightColorScheme,
-                darkColorScheme = playerDarkColorScheme,
-                typography = FrameDeckTypography,
-            )
+            CompositionLocalProvider(
+                LocalContentColor provides if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
+            ) {
+                NewPlayerUI(
+                    viewModel = newPlayerViewModel,
+                    lightColorScheme = CurioLightColorScheme,
+                    darkColorScheme = playerDarkColorScheme,
+                    typography = FrameDeckTypography,
+                )
+            }
         }
         return
     }
@@ -234,13 +250,17 @@ fun NewPlayerHostScreen(
                 color = if (isAudioMode) MaterialTheme.colorScheme.background else Color.Black,
                 contentColor = if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    NewPlayerUI(
-                        viewModel = newPlayerViewModel,
-                        lightColorScheme = CurioLightColorScheme,
-                        darkColorScheme = playerDarkColorScheme,
-                        typography = FrameDeckTypography,
-                    )
+                CompositionLocalProvider(
+                    LocalContentColor provides if (isAudioMode) MaterialTheme.colorScheme.onBackground else Color.White,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        NewPlayerUI(
+                            viewModel = newPlayerViewModel,
+                            lightColorScheme = CurioLightColorScheme,
+                            darkColorScheme = playerDarkColorScheme,
+                            typography = FrameDeckTypography,
+                        )
+                    }
                 }
             }
 
@@ -259,11 +279,27 @@ fun NewPlayerHostScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Honest inline error / recovery state (only when active)
-                    val errorMsg = playerState.errorMessage
-                    if (!errorMsg.isNullOrBlank()) {
+                    // Non-skipping categorized error / recovery state
+                    val activeError = playerState.playbackError?.takeUnless { it.isDismissed }
+                    val fallbackMsg = if (activeError == null && playerState.playbackError == null) {
+                        playerState.errorMessage
+                    } else {
+                        null
+                    }
+                    if (activeError != null || !fallbackMsg.isNullOrBlank()) {
+                        var detailsExpanded by rememberSaveable(item.id, activeError?.category, activeError?.message) {
+                            mutableStateOf(false)
+                        }
+                        val displayTitle = activeError?.title ?: stringResource(R.string.player_error_title)
+                        val displayMessage = activeError?.message ?: fallbackMsg.orEmpty()
+                        val supportsRetry = activeError?.category?.supportsRetry ?: true
+                        val showAuthButton = activeError?.showSignInAction ?: !isYouTubeSignedIn
+                        val isReauthLabel = isYouTubeSignedIn ||
+                            activeError?.category == PlaybackErrorCategory.AUTH_SESSION &&
+                            activeError.isSignedInWhenFailed
+
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -271,26 +307,85 @@ fun NewPlayerHostScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = displayTitle,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                                 Text(
-                                    text = errorMsg,
+                                    text = displayMessage,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                Text(
+                                    text = stringResource(R.string.player_error_paused_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                )
+
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Button(
-                                        onClick = { onRetryStream(false) },
-                                        modifier = Modifier.testTag("player_retry_button"),
-                                    ) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.size(6.dp))
-                                        Text(stringResource(R.string.action_retry))
+                                    if (supportsRetry) {
+                                        Button(
+                                            onClick = { onRetryStream(false) },
+                                            modifier = Modifier.testTag("player_retry_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(6.dp))
+                                            Text(stringResource(R.string.action_retry))
+                                        }
                                     }
-                                    if (!playerState.usingMuxedFallback) {
+                                    if (showAuthButton) {
+                                        OutlinedButton(
+                                            onClick = onOpenYouTubeAuth,
+                                            modifier = Modifier.testTag("player_auth_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(6.dp))
+                                            Text(
+                                                stringResource(
+                                                    if (isReauthLabel) {
+                                                        R.string.player_error_reauthenticate
+                                                    } else {
+                                                        R.string.player_error_sign_in
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    if (queue.size > 1) {
+                                        OutlinedButton(
+                                            onClick = onNextTrack,
+                                            modifier = Modifier.testTag("player_error_next_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(4.dp))
+                                            Text(stringResource(R.string.player_error_next_manual))
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = onDismissError,
+                                        modifier = Modifier.testTag("player_error_dismiss_button"),
+                                    ) {
+                                        Text(stringResource(R.string.action_dismiss))
+                                    }
+                                    if (supportsRetry && !playerState.usingMuxedFallback) {
                                         OutlinedButton(
                                             onClick = { onRetryStream(true) },
                                             modifier = Modifier.testTag("player_muxed_fallback_button"),
@@ -299,17 +394,66 @@ fun NewPlayerHostScreen(
                                         }
                                     }
                                 }
-                                TextButton(
-                                    onClick = { onOpenExternal(item) },
-                                    modifier = Modifier.testTag("player_host_open_external_button"),
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.size(6.dp))
-                                    Text(stringResource(R.string.action_open_external))
+                                    TextButton(
+                                        onClick = { detailsExpanded = !detailsExpanded },
+                                        modifier = Modifier.testTag("player_error_details_toggle"),
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                if (detailsExpanded) {
+                                                    R.string.player_error_hide_details
+                                                } else {
+                                                    R.string.player_error_view_details
+                                                },
+                                            ),
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onOpenExternal(item) },
+                                        modifier = Modifier.testTag("player_host_open_external_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(stringResource(R.string.action_open_external))
+                                    }
+                                }
+
+                                if (detailsExpanded) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("player_error_details_box"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = "Category: ${activeError?.category?.name ?: "UNKNOWN"}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            activeError?.technicalDetails?.takeIf { it.isNotBlank() }?.let { tech ->
+                                                Text(
+                                                    text = tech,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -335,17 +479,22 @@ fun NewPlayerHostScreen(
 
                     val metadataParts = buildList {
                         add(item.creator)
-                        add(item.sourceType.displayLabel)
                         Formatters.formatDuration(item.durationMs)?.let(::add)
-                        val count = item.mentionCount ?: mentions.size.takeIf { it > 0 }
-                        if (count != null && count > 0) {
-                            add(
-                                if (count == 1) {
-                                    stringResource(R.string.label_hn_mentions_single, count)
-                                } else {
-                                    stringResource(R.string.label_hn_mentions_plural, count)
-                                },
-                            )
+                        Formatters.formatViews(item.viewCount)?.let(::add)
+                        Formatters.formatTimestamp(item.publishedAtEpochMs)?.let(::add)
+                        val recCount = item.recommendersCount ?: item.mentionCount ?: mentions.size.takeIf { it > 0 }
+                        if (recCount != null && recCount > 0) {
+                            val span = if (!item.firstRecYear.isNullOrBlank() && !item.lastRecYear.isNullOrBlank() && item.firstRecYear != item.lastRecYear) {
+                                " (${item.firstRecYear}–${item.lastRecYear})"
+                            } else {
+                                ""
+                            }
+                            val recText = if (recCount == 1) {
+                                stringResource(R.string.label_hn_recommenders_single, recCount)
+                            } else {
+                                stringResource(R.string.label_hn_recommenders_plural, recCount)
+                            }
+                            add(recText + span)
                         }
                         if (playerState.usingMuxedFallback) add("MP4 fallback")
                     }
@@ -354,6 +503,32 @@ fun NewPlayerHostScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    val badges = listOfNotNull(
+                        item.contentTypeLabel?.takeIf { it.isNotBlank() }?.replaceFirstChar(Char::uppercase),
+                        item.level?.takeIf { it.isNotBlank() }?.replaceFirstChar(Char::uppercase),
+                        item.shelfLife?.takeIf { it.isNotBlank() }?.replaceFirstChar(Char::uppercase),
+                    )
+                    if (badges.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            badges.forEach { badge ->
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                ) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     val chipLabels = buildList {
                         item.areaName?.takeIf { it.isNotBlank() }?.let(::add)
@@ -378,6 +553,33 @@ fun NewPlayerHostScreen(
                                     modifier = Modifier.testTag(
                                         "detail_chip_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}",
                                     ),
+                                )
+                            }
+                        }
+                    }
+
+                    // Pull quote from HN discussion when present
+                    item.quoteText?.takeIf { it.isNotBlank() }?.let { quote ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_hn_quote"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.detail_hn_quote),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = "“$quote”",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -660,11 +862,19 @@ fun NewPlayerHostScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        if (!rel.thumbnailUrl.isNullOrBlank()) {
+                                        val relThumb = rel.effectiveThumbnailUrl(preferVideoFrames)
+                                        var relThumbUrl by remember(rel.id, relThumb) { mutableStateOf(relThumb) }
+                                        if (!relThumbUrl.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = rel.thumbnailUrl,
+                                                model = relThumbUrl,
                                                 contentDescription = rel.title,
                                                 contentScale = ContentScale.Crop,
+                                                onError = {
+                                                    val fallback = rel.thumbnailUrl
+                                                    if (!fallback.isNullOrBlank() && relThumbUrl != fallback) {
+                                                        relThumbUrl = fallback
+                                                    }
+                                                },
                                                 modifier = Modifier
                                                     .size(width = 96.dp, height = 54.dp)
                                                     .clip(RoundedCornerShape(6.dp))
@@ -695,11 +905,25 @@ fun NewPlayerHostScreen(
 
                     if (queue.size > 1) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = stringResource(R.string.player_queue_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_queue_label, queue.size),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            TextButton(
+                                onClick = onNextTrack,
+                                modifier = Modifier.testTag("player_next_track_button"),
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(stringResource(R.string.action_next_track))
+                            }
+                        }
                         queue.forEach { qItem ->
                             val selected = qItem.id == item.id
                             Surface(
@@ -731,11 +955,6 @@ fun NewPlayerHostScreen(
                         }
                     }
 
-                    Text(
-                        text = stringResource(R.string.player_engine_note),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }

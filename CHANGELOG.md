@@ -5,7 +5,17 @@ All notable changes to Curio are recorded here.
 ## Unreleased
 
 ### Added
+- **YouTube account authentication** (`com.example.data.auth`, `YouTubeAuthSheet`, `OkHttpNewPipeDownloader`, `AuthenticatedYouTubePlayerPatch`): PipePipe v4.9.0-modeled WebView login and manual cookie override, `SAPISID` validation, Keystore AES-GCM encrypted session storage, host-scoped `Cookie` + `SAPISIDHASH` headers, InnerTube `WEB`/`TVHTML5` fallback, profile button & Settings management, and full logout cleanup.
+- **Strictly non-skipping categorized playback errors** (`PlaybackErrorCategory`, `CurioPlayerCoordinator`, `NewPlayerHostScreen`): playback errors pause on the failed track without advancing the queue, surfacing 9 error categories with Retry, Sign in / Reauthenticate, manual Next, Dismiss, MP4 fallback, and redacted technical details.
+- Unit and Robolectric tests (`YouTubeAuthAndErrorTest` and updated `CurioPlayerIntegrationTest`) verifying cookie parsing, `SAPISIDHASH` signing, scoped header injection, session persistence/wipe, all 9 error categories, and non-skipping queue preservation.
 - Full native **HackerTube** integration: live API client (`HackerTubeApiClient` covering `/api/feed`, `/api/list`, `/api/browse`, `/api/search`, `/api/video`, `/api/related` with HTTP 429 & HTML guards) with automatic fallback to resumable streaming **`hackertube-data.zip`** import (`HackerTubeZipImporter`, ODC-By 1.0, skipping `embeddings.npy`, preserving user flags across updates).
+
+### Changed
+- Capped the playback speed dialog maximum from **5x** to **3x** and gave its toggles high-contrast colors in both light and dark themes (`PlaybackSpeedDialog`, `SpeedSelector`).
+- Brightened `CurioDarkOutline` (`#7B879B`) so dark-mode Material 3 switches and outlines remain clearly visible.
+
+### Removed
+- Removed the **HackerTube** top-left badge overlay from video thumbnails (`ContentFeedItem`), the **+ Sources** button, subtitle, and stats line from Discover (`DiscoverScreen`), the subtitle and policy description from Downloads (`DownloadsScreen`), and the engine attribution footer from the player details screen (`NewPlayerHostScreen`).
 - Room schema **v5** migration (`MIGRATION_4_5`) adding `hackertube_topics`, `hackertube_mentions`, `hackertube_related`, `video_topic_cross_ref`, `dataset_import_state`, and recommendation/metadata columns on `content_items`.
 - Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** stream resolution via JitPack (`OkHttpNewPipeDownloader`, `NewPipeVideoStreamExtractor`) with `desugar_jdk_libs_nio 2.1.5`, Rhino ProGuard rules, lazy duration/view/thumbnail/description backfill, and `Restricted` error handling.
 - Transparent local **`HackerTubeRecommendationEngine`** (likes boost topics/creators/related graph, watched items demote, dismissed items stay hidden) with live signal counts and **Reset personalization** in Settings.

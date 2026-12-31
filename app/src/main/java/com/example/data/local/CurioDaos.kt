@@ -113,7 +113,17 @@ interface ContentDao {
             whyHnLikesIt = COALESCE(:whyHnLikesIt, whyHnLikesIt),
             topicsCsv = COALESCE(:topicsCsv, topicsCsv),
             areaName = COALESCE(:areaName, areaName),
-            isLongForm = CASE WHEN :isLongForm = 1 THEN 1 ELSE isLongForm END
+            isLongForm = CASE WHEN :isLongForm = 1 THEN 1 ELSE isLongForm END,
+            reason = COALESCE(:reason, reason),
+            contentTypeLabel = COALESCE(:contentTypeLabel, contentTypeLabel),
+            level = COALESCE(:level, level),
+            shelfLife = COALESCE(:shelfLife, shelfLife),
+            likesCount = COALESCE(:likesCount, likesCount),
+            recommendersCount = COALESCE(:recommendersCount, recommendersCount),
+            recMonths = COALESCE(:recMonths, recMonths),
+            firstRecYear = COALESCE(:firstRecYear, firstRecYear),
+            lastRecYear = COALESCE(:lastRecYear, lastRecYear),
+            quoteText = COALESCE(:quoteText, quoteText)
         WHERE id = :id
         """,
     )
@@ -135,6 +145,16 @@ interface ContentDao {
         topicsCsv: String?,
         areaName: String?,
         isLongForm: Boolean,
+        reason: String? = null,
+        contentTypeLabel: String? = null,
+        level: String? = null,
+        shelfLife: String? = null,
+        likesCount: Long? = null,
+        recommendersCount: Int? = null,
+        recMonths: Int? = null,
+        firstRecYear: String? = null,
+        lastRecYear: String? = null,
+        quoteText: String? = null,
     )
 
     @Query(
@@ -156,6 +176,30 @@ interface ContentDao {
         description: String?,
         isLongForm: Boolean,
     )
+
+    @Query("SELECT * FROM content_items WHERE isFavorite = 1 ORDER BY COALESCE(lastPlayedAtEpochMs, savedAtEpochMs) DESC")
+    fun observeFavoriteItems(): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT * FROM content_items WHERE inWatchLater = 1 ORDER BY savedAtEpochMs DESC")
+    fun observeWatchLaterItems(): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT * FROM content_items WHERE isInboxItem = 1 ORDER BY savedAtEpochMs DESC")
+    fun observeInboxItems(): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT * FROM content_items WHERE lastPlayedAtEpochMs IS NOT NULL ORDER BY lastPlayedAtEpochMs DESC LIMIT :limit")
+    fun observeHistoryItems(limit: Int = 200): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT * FROM content_items WHERE lastPositionMs > 0 AND isCompleted = 0 ORDER BY lastPlayedAtEpochMs DESC LIMIT :limit")
+    fun observeContinueWatchingItems(limit: Int = 30): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT * FROM content_items WHERE isFavorite = 1 OR isDismissed = 1 OR playCount > 0 OR lastPositionMs > 0")
+    fun observeSignalItems(): Flow<List<ContentItemEntity>>
+
+    @Query("SELECT id FROM content_items")
+    suspend fun getAllIds(): List<String>
+
+    @Query("SELECT COUNT(*) FROM content_items")
+    suspend fun countAll(): Int
 
     @Query("SELECT COUNT(*) FROM content_items WHERE sourceId = :sourceId")
     suspend fun countBySource(sourceId: String): Int

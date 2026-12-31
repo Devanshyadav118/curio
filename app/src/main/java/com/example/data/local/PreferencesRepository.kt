@@ -24,6 +24,7 @@ class PreferencesRepository(private val context: Context) {
         val HIDE_SHORT_FORM = booleanPreferencesKey("hide_short_form")
         val GESTURES_ENABLED = booleanPreferencesKey("gestures_enabled")
         val DEFAULT_SESSION_MINUTES = intPreferencesKey("default_session_minutes")
+        val PREFER_VIDEO_FRAMES = booleanPreferencesKey("prefer_video_frames")
     }
 
     val preferences: Flow<CurioPreferences> = context.curioDataStore.data.map { prefs ->
@@ -34,6 +35,7 @@ class PreferencesRepository(private val context: Context) {
             hideShortForm = prefs[Keys.HIDE_SHORT_FORM] ?: true,
             gesturesEnabled = prefs[Keys.GESTURES_ENABLED] ?: true,
             defaultSessionMinutes = prefs[Keys.DEFAULT_SESSION_MINUTES] ?: 20,
+            preferVideoFrames = prefs[Keys.PREFER_VIDEO_FRAMES] ?: false,
         )
     }
 
@@ -59,5 +61,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultSessionMinutes(minutes: Int) {
         context.curioDataStore.edit { it[Keys.DEFAULT_SESSION_MINUTES] = minutes }
+    }
+
+    suspend fun setPreferVideoFrames(enabled: Boolean) {
+        context.curioDataStore.edit { it[Keys.PREFER_VIDEO_FRAMES] = enabled }
     }
 }

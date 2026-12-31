@@ -92,6 +92,7 @@ class HackerTubeZipImporterTest {
 
             val first = importer.importZipFile(zipFile, BuiltInSources.HACKERTUBE_SOURCE_ID)
             assertEquals(2, first.videosImported)
+            assertEquals(2, first.newlyAddedVideos)
             assertEquals(1, first.topicsImported)
             assertEquals(1, first.mentionsImported)
             assertEquals(1, first.relatedImported)
@@ -109,6 +110,7 @@ class HackerTubeZipImporterTest {
             buildSampleZip(zipFile, extraVideoTitle = "Kernel Internals v2")
             val second = importer.importZipFile(zipFile, BuiltInSources.HACKERTUBE_SOURCE_ID)
             assertEquals(2, second.videosImported)
+            assertEquals(0, second.newlyAddedVideos)
 
             val updated = db.contentDao().getById("dQw4w9WgXcQ")
             assertEquals("Kernel Internals v2", updated?.title)

@@ -13,6 +13,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -302,5 +303,86 @@ class HackerTubeApiClientTest {
         assertEquals(2, items.size)
         assertEquals(1, edges.size)
         assertEquals("xyzUVW98765", edges.first().relatedVideoId)
+    }
+
+    @Test
+    fun fetchFeed_sendsSeedAndComputesHasMoreAndRichFields() = runTest {
+        var capturedUrl = ""
+        val twoItemsPayload = """
+            [
+              {
+                "vid": "abcDEF12345",
+                "title": "Talk One",
+                "channel": "Chan",
+                "reason": "Because you liked Systems",
+                "content_type": "lecture",
+                "level": "intermediate",
+                "shelf_life": "evergreen",
+                "quote": "A classic lecture.",
+                "likes": 4200,
+                "hn": {"mentions": 7, "recommenders": 6, "first": "2019", "last": "2026", "last_rec": "2026-04"}
+              },
+              {"vid": "xyzUVW98765", "title": "Talk Two", "channel": "Chan 2"}
+            ]
+        """.trimIndent()
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req ->
+                capturedUrl = req.url.toString()
+                jsonResponse(req, twoItemsPayload)
+            },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+
+        val fullBatch = api.fetchFeed(limit = 2, offset = 0, seed = 4242).getOrThrow()
+        assertTrue(capturedUrl.contains("seed=4242"))
+        assertTrue(capturedUrl.contains("offset=0"))
+        assertTrue(fullBatch.hasMore)
+        val rich = fullBatch.items.first()
+        assertEquals("Because you liked Systems", rich.reason)
+        assertEquals("lecture", rich.contentTypeLabel)
+        assertEquals("intermediate", rich.level)
+        assertEquals("evergreen", rich.shelfLife)
+        assertEquals("A classic lecture.", rich.quoteText)
+        assertEquals(4200L, rich.likesCount)
+        assertEquals(6, rich.recommendersCount)
+        assertEquals("2019", rich.firstRecYear)
+        assertEquals("2026", rich.lastRecYear)
+
+        val partialBatch = api.fetchFeed(limit = 3, offset = 2, seed = 4242).getOrThrow()
+        assertFalse(partialBatch.hasMore)
+    }
+
+    @Test
+    fun fetchExportManifest_parsesCountsAndZipBytes() = runTest {
+        val manifestPayload = """
+            {"name":"hackertube-data.zip","generated":"2026-08-01T12:00:00Z","videos":6454,"mentions":39834,"zip_bytes":18664652}
+        """.trimIndent()
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req -> jsonResponse(req, manifestPayload) },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+        val manifest = api.fetchExportManifest().getOrThrow()
+        assertEquals("hackertube-data.zip", manifest.name)
+        assertEquals("2026-08-01T12:00:00Z", manifest.generated)
+        assertEquals(6454, manifest.videos)
+        assertEquals(39834, manifest.mentions)
+        assertEquals(18_664_652L, manifest.zipBytes)
+    }
+
+    @Test
+    fun search_neverSetsHasMoreEvenWhenThirtyReturned() = runTest {
+        val itemsJson = (1..30).joinToString(",") { i ->
+            val vid = "id_${i.toString().padStart(8, '0')}"
+            """{"vid":"$vid","title":"Search Hit $i","channel":"Ch","via_topic":"systems"}"""
+        }
+        val api = HackerTubeApiClient(
+            baseClient = fakeClient { req -> jsonResponse(req, """{"results":[$itemsJson],"weak":true}""") },
+            config = HackerTubeEndpointConfig(apiBaseUrl = "https://hackertube.org"),
+        )
+        val page = api.search("kernels").getOrThrow()
+        assertEquals(30, page.items.size)
+        assertTrue(page.weak)
+        assertFalse(page.hasMore)
+        assertEquals("systems", page.items.first().viaTopic)
     }
 }

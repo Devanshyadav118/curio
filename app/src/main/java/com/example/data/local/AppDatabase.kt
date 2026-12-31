@@ -13,12 +13,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistItemCrossRef::class,
         DownloadTaskEntity::class,
         HackerTubeTopicEntity::class,
+        HackerTubePlaylistEntity::class,
+        HackerTubePlaylistVideoEntity::class,
         HackerTubeMentionEntity::class,
         HackerTubeRelatedEntity::class,
         VideoTopicCrossRef::class,
         DatasetImportStateEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -159,6 +161,62 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent(),
                 )
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE content_items ADD COLUMN reason TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN contentTypeLabel TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN level TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN shelfLife TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN likesCount INTEGER")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN recommendersCount INTEGER")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN recMonths INTEGER")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN firstRecYear TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN lastRecYear TEXT")
+                db.execSQL("ALTER TABLE content_items ADD COLUMN quoteText TEXT")
+
+                db.execSQL("ALTER TABLE hackertube_topics ADD COLUMN areaCount INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE dataset_import_state ADD COLUMN manifestGenerated TEXT")
+                db.execSQL("ALTER TABLE dataset_import_state ADD COLUMN manifestVideos INTEGER")
+                db.execSQL("ALTER TABLE dataset_import_state ADD COLUMN manifestMentions INTEGER")
+                db.execSQL("ALTER TABLE dataset_import_state ADD COLUMN manifestZipBytes INTEGER")
+                db.execSQL("ALTER TABLE dataset_import_state ADD COLUMN newlyAddedVideos INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS hackertube_playlists (
+                        slug TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        pitch TEXT NOT NULL,
+                        intro TEXT NOT NULL DEFAULT '',
+                        tier TEXT NOT NULL DEFAULT 'deep',
+                        kind TEXT,
+                        minutes INTEGER NOT NULL DEFAULT 0,
+                        videoCount INTEGER NOT NULL DEFAULT 0,
+                        coverVideoIdsCsv TEXT NOT NULL DEFAULT '',
+                        sortOrder INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_hackertube_playlists_tier ON hackertube_playlists(tier)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_hackertube_playlists_sortOrder ON hackertube_playlists(sortOrder)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS hackertube_playlist_videos (
+                        playlistSlug TEXT NOT NULL,
+                        videoId TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        note TEXT,
+                        PRIMARY KEY(playlistSlug, videoId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_hackertube_playlist_videos_playlistSlug ON hackertube_playlist_videos(playlistSlug)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_hackertube_playlist_videos_position ON hackertube_playlist_videos(position)")
             }
         }
     }

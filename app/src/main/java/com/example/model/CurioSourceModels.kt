@@ -79,7 +79,9 @@ object CurioCategories {
     const val FOR_YOU = "For You"
     const val RECENT = "Recent"
     const val LONGS = "Longs"
-    val COLLECTION_CHIPS = listOf(FOR_YOU, RECENT, LONGS)
+    const val HIDDEN_GEMS = "Hidden gems"
+    const val ALL_VIDEOS = "All videos"
+    val COLLECTION_CHIPS = listOf(FOR_YOU, RECENT, LONGS, HIDDEN_GEMS, ALL_VIDEOS)
     val ALL_TOPICS = listOf(
         FOR_YOU,
         "Technology",

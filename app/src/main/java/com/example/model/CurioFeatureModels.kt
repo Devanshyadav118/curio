@@ -109,4 +109,5 @@ data class CurioPreferences(
     val hideShortForm: Boolean = true,
     val gesturesEnabled: Boolean = true,
     val defaultSessionMinutes: Int = 20,
+    val preferVideoFrames: Boolean = false,
 )

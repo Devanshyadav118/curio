@@ -44,6 +44,17 @@ data class ContentItem(
     val topicsCsv: String? = null,
     val areaName: String? = null,
     val isLongForm: Boolean = false,
+    val reason: String? = null,
+    val contentTypeLabel: String? = null,
+    val level: String? = null,
+    val shelfLife: String? = null,
+    val likesCount: Long? = null,
+    val recommendersCount: Int? = null,
+    val recMonths: Int? = null,
+    val firstRecYear: String? = null,
+    val lastRecYear: String? = null,
+    val quoteText: String? = null,
+    val viaTopic: String? = null,
 ) {
     val topicList: List<String>
         get() = topicsCsv
@@ -65,6 +76,21 @@ data class ContentItem(
 
     val canPlayDirectly: Boolean
         get() = capabilities.supportsDirectPlayback && !streamUrl.isNullOrBlank()
+
+    /**
+     * Resolves display thumbnail URL honoring the "Show video frames instead of thumbnails" setting.
+     */
+    fun effectiveThumbnailUrl(preferVideoFrames: Boolean): String? {
+        if (!preferVideoFrames) return thumbnailUrl
+        val ytId = resolverKey
+            ?.takeIf { it.length == 11 }
+            ?: id.takeIf { sourceType == ContentSourceType.HACKERTUBE && it.length == 11 }
+        return if (ytId != null) {
+            "https://i.ytimg.com/vi/$ytId/hq2.jpg"
+        } else {
+            thumbnailUrl
+        }
+    }
 
     /**
      * Returns true when a cached stream URL has an explicit expiration timestamp that has passed

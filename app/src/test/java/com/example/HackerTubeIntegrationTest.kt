@@ -5,10 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.download.AdaptiveDownloadScheduler
 import com.example.data.local.AppDatabase
+import com.example.data.local.BundledHackerTubeAssets
 import com.example.data.local.PreferencesRepository
+import com.example.data.local.toEntity
 import com.example.data.remote.BuiltInSources
+import com.example.data.remote.HackerTubeApiClient
 import com.example.data.remote.HackerTubeDatasetSource
 import com.example.data.remote.HackerTubeEndpointConfig
+import com.example.data.remote.HackerTubeZipImporter
 import com.example.data.remote.OkHttpMediaProbeService
 import com.example.data.remote.RssFeedSource
 import com.example.data.remote.ShareLinkResolver
@@ -16,6 +20,7 @@ import com.example.data.remote.UnlinkedNewPipeExtractor
 import com.example.data.remote.VideoStreamExtractor
 import com.example.data.repository.BuiltInSyncOutcome
 import com.example.data.repository.DefaultCurioRepository
+import com.example.model.ContentItem
 import com.example.model.ContentSourceType
 import com.example.model.StreamResolution
 import kotlinx.coroutines.flow.first
@@ -66,6 +71,30 @@ class HackerTubeIntegrationTest {
     }
 
     private fun createRepo(
+        client: OkHttpClient,
+        datasetUrl: String? = null,
+        extractor: VideoStreamExtractor = UnlinkedNewPipeExtractor(),
+        apiBaseUrl: String = "https://hackertube.org",
+    ) = DefaultCurioRepository(
+        context = context,
+        contentDao = db.contentDao(),
+        feedSourceDao = db.feedSourceDao(),
+        playlistDao = db.playlistDao(),
+        downloadDao = db.downloadDao(),
+        preferencesRepository = PreferencesRepository(context),
+        probeService = OkHttpMediaProbeService(client),
+        rssFeedSource = RssFeedSource(client),
+        hackerTubeSource = HackerTubeDatasetSource(client),
+        shareLinkResolver = ShareLinkResolver(client),
+        adaptiveDownloadScheduler = noopScheduler(),
+        hackerTubeEndpointConfig = HackerTubeEndpointConfig(apiBaseUrl = apiBaseUrl, datasetUrl = datasetUrl),
+        videoStreamExtractor = extractor,
+        hackerTubeDao = db.hackerTubeDao(),
+        hackerTubeApiClient = HackerTubeApiClient(client, HackerTubeEndpointConfig(apiBaseUrl = apiBaseUrl, datasetUrl = datasetUrl)),
+        hackerTubeZipImporter = HackerTubeZipImporter(context, client, db.contentDao(), db.hackerTubeDao()),
+    )
+
+    private fun createLegacyRepo(
         client: OkHttpClient,
         datasetUrl: String? = null,
         extractor: VideoStreamExtractor = UnlinkedNewPipeExtractor(),
@@ -138,7 +167,7 @@ class HackerTubeIntegrationTest {
 
     @Test
     fun firstLaunch_withoutConfiguredUrl_initializesBuiltInSourceWithoutFabricatingItems() = runTest {
-        val repo = createRepo(fakeOkHttp { error("Network must not be called without configured URL") })
+        val repo = createLegacyRepo(fakeOkHttp { error("Network must not be called without configured URL") })
         val outcome = repo.syncBuiltInHackerTube(forceRefresh = false)
         assertTrue(outcome is BuiltInSyncOutcome.NoEndpointConfigured)
 
@@ -189,7 +218,7 @@ class HackerTubeIntegrationTest {
             }
         }
 
-        val repo = createRepo(client, datasetUrl = "https://example.org/videos.json")
+        val repo = createLegacyRepo(client, datasetUrl = "https://example.org/videos.json")
 
         // 1. First launch sync populates Room
         val first = repo.syncBuiltInHackerTube(forceRefresh = false)
@@ -236,5 +265,116 @@ class HackerTubeIntegrationTest {
         val restrictedRepo = createRepo(client, extractor = restrictedExtractor)
         val restricted = restrictedRepo.resolvePlayableStream(item, forceRefresh = false)
         assertTrue(restricted is StreamResolution.Restricted)
+    }
+
+    @Test
+    fun bundledAssets_seed16Areas150CategoriesAnd27Playlists() = runTest {
+        BundledHackerTubeAssets.seedIfNeeded(context, db.contentDao(), db.hackerTubeDao())
+
+        val topics = db.hackerTubeDao().observeAllTopics().first()
+        assertEquals(150, topics.size)
+        assertEquals(16, topics.map { it.areaId }.distinct().size)
+        assertTrue(topics.all { it.videoCount > 0 && it.areaCount > 0 })
+
+        val playlists = db.hackerTubeDao().observeCuratedPlaylists().first()
+        assertEquals(27, playlists.size)
+
+        val repo = createRepo(fakeOkHttp { error("Bundled playlist detail should not need network") })
+        val detail = repo.getCuratedPlaylistDetail(playlists.first().slug, refreshFromApi = false).getOrThrow()
+        assertTrue(detail.videos.isNotEmpty())
+        assertTrue(detail.videos.any { !it.note.isNullOrBlank() })
+    }
+
+    @Test
+    fun checkCatalogUpdatesAndSync_skipsDownloadWhenExportManifestMatches() = runTest {
+        var zipCalls = 0
+        val client = fakeOkHttp { req ->
+            when {
+                req.url.encodedPath.endsWith("/api/export") -> Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Type", "application/json")
+                    .body(
+                        """{"name":"hackertube-data.zip","generated":"2026-08-01T00:00:00Z","videos":2,"mentions":3,"zip_bytes":1024}"""
+                            .toResponseBody("application/json".toMediaType()),
+                    )
+                    .build()
+                req.url.encodedPath.endsWith("/api/browse") -> Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("[]".toResponseBody("application/json".toMediaType()))
+                    .build()
+                req.url.encodedPath.endsWith("/api/playlists") -> Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("[]".toResponseBody("application/json".toMediaType()))
+                    .build()
+                else -> {
+                    zipCalls++
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(304)
+                        .message("Not Modified")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+            }
+        }
+        val seedItems = listOf("dQw4w9WgXcQ", "9bZkp7q19f0").map { vid ->
+            ContentItem(
+                id = vid,
+                title = "Talk $vid",
+                creator = "Chan",
+                sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
+                sourceName = "HackerTube",
+                sourceType = ContentSourceType.HACKERTUBE,
+                canonicalUrl = "https://www.youtube.com/watch?v=$vid",
+                resolverKey = vid,
+                savedAtEpochMs = 1_000L,
+            )
+        }
+        db.contentDao().insertAllIgnore(seedItems.map { it.toEntity() })
+        db.hackerTubeDao().upsertImportState(
+            com.example.data.local.DatasetImportStateEntity(
+                sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
+                status = "completed",
+                videosImported = 2,
+                manifestGenerated = "2026-08-01T00:00:00Z",
+                manifestVideos = 2,
+                manifestMentions = 3,
+                manifestZipBytes = 1024L,
+                lastCompletedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+
+        val repo = createRepo(client)
+        val outcome = repo.checkCatalogUpdatesAndSync(forceDownload = false)
+        assertEquals(BuiltInSyncOutcome.NotModified, outcome)
+        assertEquals(0, zipCalls)
+    }
+
+    @Test
+    fun effectiveThumbnailUrl_respectsPreferVideoFramesToggle() {
+        val item = ContentItem(
+            id = "VMj-3S1tku0",
+            title = "micrograd",
+            creator = "Andrej Karpathy",
+            sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
+            sourceName = "HackerTube",
+            sourceType = ContentSourceType.HACKERTUBE,
+            canonicalUrl = "https://www.youtube.com/watch?v=VMj-3S1tku0",
+            thumbnailUrl = "https://i.ytimg.com/vi/VMj-3S1tku0/hqdefault.jpg",
+            resolverKey = "VMj-3S1tku0",
+            savedAtEpochMs = 1_000L,
+        )
+        assertEquals("https://i.ytimg.com/vi/VMj-3S1tku0/hqdefault.jpg", item.effectiveThumbnailUrl(false))
+        assertEquals("https://i.ytimg.com/vi/VMj-3S1tku0/hq2.jpg", item.effectiveThumbnailUrl(true))
     }
 }

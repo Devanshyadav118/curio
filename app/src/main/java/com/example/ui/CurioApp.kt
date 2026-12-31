@@ -59,9 +59,12 @@ import com.example.model.CurioCategories
 import com.example.model.ThemePreference
 import com.example.ui.components.AddVideoSheet
 import com.example.ui.components.CurioMiniPlayerBar
+import com.example.ui.components.ManualCookieOverrideDialog
 import com.example.ui.components.SessionSetupSheet
 import com.example.ui.components.SessionSummaryDialog
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.YouTubeAuthSheet
+import com.example.ui.components.YouTubeWebViewLoginDialog
 import com.example.ui.navigation.TopLevelTab
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.DownloadsScreen
@@ -98,6 +101,10 @@ fun CurioApp(
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showSessionSetup by rememberSaveable { mutableStateOf(false) }
+    var showYouTubeAuthSheet by rememberSaveable { mutableStateOf(false) }
+    var showYouTubeWebViewDialog by rememberSaveable { mutableStateOf(false) }
+    var showYouTubeOverrideDialog by rememberSaveable { mutableStateOf(false) }
+    var retryActivePlaybackAfterAuth by rememberSaveable { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -244,6 +251,7 @@ fun CurioApp(
                                     onExpand = playerCoordinator::expandFromMini,
                                     onTogglePlayPause = playerCoordinator::togglePlayPause,
                                     onClose = playerCoordinator::closeAndStop,
+                                    preferVideoFrames = uiState.preferences.preferVideoFrames,
                                 )
                             }
                             if (!useRail) {
@@ -328,16 +336,20 @@ fun CurioApp(
                                         onOpenAddSheet = { showAddSheet = true },
                                         onOpenDiscover = { currentTab = TopLevelTab.DISCOVER },
                                         onRetrySync = mainViewModel::retryBuiltInSync,
+                                        onRefreshHome = mainViewModel::refreshHomeRecommendations,
                                         onOpenInbox = {
                                             libraryInitialSection = LibrarySection.INBOX
                                             currentTab = TopLevelTab.LIBRARY
                                         },
                                         onOpenSettings = { showSettingsSheet = true },
+                                        onOpenYouTubeAccount = {
+                                            retryActivePlaybackAfterAuth = false
+                                            showYouTubeAuthSheet = true
+                                        },
                                         onOpenSessionSetup = { showSessionSetup = true },
                                         onTogglePauseSession = mainViewModel::togglePauseSession,
                                         onEndSession = mainViewModel::endSession,
                                         onHomeFiltersChange = mainViewModel::updateHomeFilters,
-                                        onImportFullDataset = mainViewModel::importFullDataset,
                                     )
 
                                     TopLevelTab.DISCOVER -> DiscoverScreen(
@@ -346,6 +358,15 @@ fun CurioApp(
                                         onSearchChange = mainViewModel::onDiscoverSearchChange,
                                         onSelectArea = mainViewModel::selectDiscoverArea,
                                         onSelectTopic = mainViewModel::selectDiscoverTopic,
+                                        onOpenCategories = mainViewModel::openDiscoverCategories,
+                                        onOpenPlaylists = mainViewModel::openDiscoverPlaylists,
+                                        onOpenAreaDetail = mainViewModel::openDiscoverArea,
+                                        onLoadMoreDiscover = mainViewModel::loadMoreDiscoverList,
+                                        onNavigateBack = { mainViewModel.popDiscoverRoute() },
+                                        onOpenHomeCollection = { category ->
+                                            mainViewModel.selectCategory(category)
+                                            currentTab = TopLevelTab.HOME
+                                        },
                                         onProbeUrlChange = mainViewModel::onProbeUrlChange,
                                         onInspectUrl = mainViewModel::inspectUrl,
                                         onSaveProbedStream = { probe ->
@@ -367,10 +388,17 @@ fun CurioApp(
                                         onToggleFeedEnabled = mainViewModel::toggleFeedEnabled,
                                         onConfigureHackerTubeUrl = mainViewModel::configureBuiltInHackerTubeUrl,
                                         onRefreshBuiltIn = mainViewModel::retryBuiltInSync,
-                                        onImportFullDataset = mainViewModel::importFullDataset,
+                                        onCheckCatalogUpdates = { mainViewModel.checkCatalogUpdates(forceDownload = false) },
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onToggleWatchLater = mainViewModel::toggleWatchLater,
+                                        onToggleCompleted = mainViewModel::toggleCompleted,
+                                        onDismissItem = mainViewModel::dismissRecommendation,
+                                        onDownload = requestDownload,
+                                        onAddToPlaylist = mainViewModel::addItemToPlaylist,
+                                        onDeleteItem = mainViewModel::deleteItem,
+                                        onOpenExternal = openExternal,
                                         onDiscoverFiltersChange = mainViewModel::updateDiscoverFilters,
                                         onOpenCuratedPlaylist = mainViewModel::openCuratedPlaylist,
-                                        onCloseCuratedPlaylist = mainViewModel::closeCuratedPlaylist,
                                         onOpenQueue = openQueue,
                                     )
 
@@ -391,6 +419,9 @@ fun CurioApp(
                                         onCreatePlaylist = mainViewModel::createPlaylist,
                                         onDeletePlaylist = mainViewModel::deletePlaylist,
                                         onClearHistory = mainViewModel::clearHistory,
+                                        onPlayAll = { queue ->
+                                            queue.firstOrNull()?.let { first -> openQueue(first, queue) }
+                                        },
                                     )
 
                                     TopLevelTab.DOWNLOADS -> DownloadsScreen(
@@ -415,6 +446,7 @@ fun CurioApp(
                                     onExpand = playerCoordinator::expandFromMini,
                                     onTogglePlayPause = playerCoordinator::togglePlayPause,
                                     onClose = playerCoordinator::closeAndStop,
+                                    preferVideoFrames = uiState.preferences.preferVideoFrames,
                                 )
                             }
                         }
@@ -472,9 +504,17 @@ fun CurioApp(
                     },
                     onTopicClick = { label ->
                         playerCoordinator.collapseToMini()
-                        currentTab = TopLevelTab.HOME
+                        currentTab = TopLevelTab.DISCOVER
                         mainViewModel.filterByChipLabel(label)
                     },
+                    onNextTrack = { playerCoordinator.skipToNext() },
+                    onDismissError = playerCoordinator::dismissPlaybackError,
+                    onOpenYouTubeAuth = {
+                        retryActivePlaybackAfterAuth = true
+                        showYouTubeAuthSheet = true
+                    },
+                    isYouTubeSignedIn = uiState.youTubeAccount.isSignedIn,
+                    preferVideoFrames = uiState.preferences.preferVideoFrames,
                 )
             }
         }
@@ -513,6 +553,75 @@ fun CurioApp(
                 onGesturesChange = mainViewModel::setGesturesEnabled,
                 onSessionMinutesChange = mainViewModel::setDefaultSessionMinutes,
                 onResetPersonalization = mainViewModel::resetPersonalization,
+                importState = uiState.importState,
+                isSyncingCatalog = uiState.isSyncingBuiltIn,
+                onPreferVideoFramesChange = mainViewModel::setPreferVideoFrames,
+                onCheckCatalogUpdates = { mainViewModel.checkCatalogUpdates(forceDownload = false) },
+                youTubeAccount = uiState.youTubeAccount,
+                onStartYouTubeWebViewLogin = {
+                    retryActivePlaybackAfterAuth = false
+                    showSettingsSheet = false
+                    showYouTubeWebViewDialog = true
+                },
+                onOpenYouTubeCookieOverride = {
+                    retryActivePlaybackAfterAuth = false
+                    showSettingsSheet = false
+                    showYouTubeOverrideDialog = true
+                },
+                onSignOutYouTube = mainViewModel::signOutYouTubeAccount,
+            )
+        }
+
+        if (showYouTubeAuthSheet) {
+            YouTubeAuthSheet(
+                accountState = uiState.youTubeAccount,
+                onDismiss = { showYouTubeAuthSheet = false },
+                onStartWebViewSignIn = {
+                    showYouTubeAuthSheet = false
+                    showYouTubeWebViewDialog = true
+                },
+                onOpenCookieOverride = {
+                    showYouTubeAuthSheet = false
+                    showYouTubeOverrideDialog = true
+                },
+                onSignOutAndClear = {
+                    retryActivePlaybackAfterAuth = false
+                    mainViewModel.signOutYouTubeAccount()
+                },
+            )
+        }
+
+        if (showYouTubeWebViewDialog) {
+            YouTubeWebViewLoginDialog(
+                onCookiesCaptured = { cookies ->
+                    val res = mainViewModel.completeYouTubeWebViewLogin(cookies)
+                    if (res.isSuccess && retryActivePlaybackAfterAuth) {
+                        retryActivePlaybackAfterAuth = false
+                        playerCoordinator.retryCurrent(false)
+                    }
+                    res
+                },
+                onDismiss = {
+                    retryActivePlaybackAfterAuth = false
+                    showYouTubeWebViewDialog = false
+                },
+            )
+        }
+
+        if (showYouTubeOverrideDialog) {
+            ManualCookieOverrideDialog(
+                onSaveCookies = { cookies ->
+                    val res = mainViewModel.saveYouTubeCookieOverride(cookies)
+                    if (res.isSuccess && retryActivePlaybackAfterAuth) {
+                        retryActivePlaybackAfterAuth = false
+                        playerCoordinator.retryCurrent(false)
+                    }
+                    res
+                },
+                onDismiss = {
+                    retryActivePlaybackAfterAuth = false
+                    showYouTubeOverrideDialog = false
+                },
             )
         }
 

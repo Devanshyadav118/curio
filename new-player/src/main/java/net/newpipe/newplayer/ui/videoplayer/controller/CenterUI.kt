@@ -94,12 +94,14 @@ internal fun CenterUI(
             contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color.Transparent,
+                contentColor = Color.White,
             ),
             modifier = Modifier.size(100.dp)
         ) {
             AnimatedPlayPauseIcon(
                 playing = uiState.playback.playing,
                 modifier = Modifier.size(70.dp),
+                tint = Color.White,
                 contentDescription = stringResource(
                     if (uiState.playback.playing) R.string.widget_description_pause
                     else R.string.widget_description_play
@@ -138,11 +140,12 @@ private fun CenterControlButton(
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
+            contentColor = Color.White,
         ),
         modifier = buttonModifier
     ) {
         Icon(
-            imageVector = icon, modifier = iconModifier, contentDescription = contentDescription
+            imageVector = icon, modifier = iconModifier, contentDescription = contentDescription, tint = Color.White
         )
     }
 }

@@ -7,6 +7,7 @@ import com.example.model.ContentItem
 import com.example.model.ContentSourceType
 import com.example.model.ContentType
 import com.example.model.CurioCategories
+import com.example.model.HackerTubeExportManifest
 import com.example.model.HackerTubeFilterState
 import com.example.model.HackerTubePlaylistDetail
 import com.example.model.HackerTubePlaylistItem
@@ -113,6 +114,7 @@ class HackerTubeApiClient(
                 raw = raw,
                 sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
                 defaultLongForm = false,
+                requestedLimit = limit,
             )
         }
     }
@@ -142,6 +144,7 @@ class HackerTubeApiClient(
                 raw = raw,
                 sourceId = BuiltInSources.HACKERTUBE_SOURCE_ID,
                 defaultLongForm = filters.duration.equals("xlong", ignoreCase = true),
+                requestedLimit = limit,
             )
         }
     }
@@ -272,6 +275,15 @@ class HackerTubeApiClient(
         }
     }
 
+    suspend fun fetchExportManifest(): Result<HackerTubeExportManifest> = withContext(Dispatchers.IO) {
+        val base = config.normalizedApiBaseUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid HackerTube API base URL."))
+        val url = base.newBuilder().addPathSegments("api/export").build()
+        executeJson(url.toString()).mapCatching { raw ->
+            parseExportManifestJson(raw)
+        }
+    }
+
     private fun okhttp3.HttpUrl.Builder.appendFilterParams(filters: HackerTubeFilterState) {
         if (filters.date.isNotBlank()) addQueryParameter("date", filters.date)
         if (filters.type.isNotBlank()) addQueryParameter("type", filters.type)
@@ -333,18 +345,23 @@ class HackerTubeApiClient(
             sourceId: String,
             defaultLongForm: Boolean,
             nowEpochMs: Long = System.currentTimeMillis(),
+            requestedLimit: Int? = null,
         ): HackerTubeFeedPage {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return HackerTubeFeedPage(emptyList())
 
-            var hasMore = false
+            var explicitHasMore: Boolean? = null
             var nextCursor: String? = null
             var weak = false
             val array = when {
                 trimmed.startsWith("[") -> JSONArray(trimmed)
                 trimmed.startsWith("{") -> {
                     val obj = JSONObject(trimmed)
-                    hasMore = obj.optBoolean("has_more", obj.optBoolean("hasMore", false))
+                    if (obj.has("has_more")) {
+                        explicitHasMore = obj.optBoolean("has_more", false)
+                    } else if (obj.has("hasMore")) {
+                        explicitHasMore = obj.optBoolean("hasMore", false)
+                    }
                     weak = obj.optBoolean("weak", false)
                     nextCursor = obj.optString("next_cursor")
                         .ifBlank { obj.optString("cursor") }
@@ -369,9 +386,11 @@ class HackerTubeApiClient(
                     }
                 }
             }
+            val resolvedHasMore = explicitHasMore
+                ?: (requestedLimit != null && items.size >= requestedLimit)
             return HackerTubeFeedPage(
                 items = items,
-                hasMore = hasMore,
+                hasMore = resolvedHasMore,
                 nextCursor = nextCursor,
                 weak = weak,
                 categoryIdsByItemId = categoryIdsByItem,
@@ -425,7 +444,12 @@ class HackerTubeApiClient(
             val title = firstNonBlank(obj, "title", "name") ?: return null
             val creator = firstNonBlank(obj, "channel", "channel_name", "channelName", "author", "creator") ?: "YouTube"
             val summary = firstNonBlank(obj, "summary", "description", "blurb")
-            val whyLikes = firstNonBlank(obj, "why_hn", "why_hn_likes_it", "why_likes_it", "whyHnLikesIt", "reason")
+            val whyLikes = firstNonBlank(obj, "why_hn", "why_hn_likes_it", "why_likes_it", "whyHnLikesIt")
+            val reason = firstNonBlank(obj, "reason")
+            val contentTypeLabel = firstNonBlank(obj, "content_type", "contentType")
+            val level = firstNonBlank(obj, "level")
+            val shelfLife = firstNonBlank(obj, "shelf_life", "shelfLife")
+            val viaTopic = firstNonBlank(obj, "via", "via_topic", "viaTopic")
 
             // Extract real area_name, category IDs, and category names from nested `categories[]` objects
             var area = firstNonBlank(obj, "area_name", "areaName", "area", "domain")
@@ -485,9 +509,16 @@ class HackerTubeApiClient(
             val score = optDoubleNullable(obj, "score", "hn_score", "rank_score", "recommendation_score")
             val mentionCount = optIntNullable(obj, "mention_count", "mentions_count", "mentionsCount", "mentions")
                 ?: hnObj?.let { optIntNullable(it, "mentions", "recommenders", "count") }
+            val recommendersCount = hnObj?.let { optIntNullable(it, "recommenders") }
+                ?: optIntNullable(obj, "recommenders")
+            val recMonths = hnObj?.let { optIntNullable(it, "rec_months") }
+            val firstRecYear = hnObj?.let { firstNonBlank(it, "first", "first_year") }
+            val lastRecYear = hnObj?.let { firstNonBlank(it, "last", "last_year") }
+            val quoteText = parseQuoteText(obj)
 
             val durationMs = parseDurationMs(obj)
             val viewCount = optLongNullable(obj, "view_count", "views", "viewCount")
+            val likesCount = optLongNullable(obj, "likes", "like_count", "likesCount")
             val publishedAt = parseTimestampEpochMs(
                 firstNonBlank(obj, "published", "published_at", "publishedAt", "upload_date", "date"),
                 obj,
@@ -534,16 +565,36 @@ class HackerTubeApiClient(
                 recommendationScore = score,
                 mentionCount = mentionCount,
                 lastMentionedAtEpochMs = lastMentionedAt,
-                whyHnLikesIt = whyLikes,
+                whyHnLikesIt = whyLikes ?: reason,
                 topicsCsv = allTopics.takeIf { it.isNotEmpty() }?.joinToString("|"),
                 areaName = area,
                 isLongForm = isLongForm,
+                reason = reason,
+                contentTypeLabel = contentTypeLabel,
+                level = level,
+                shelfLife = shelfLife,
+                likesCount = likesCount,
+                recommendersCount = recommendersCount,
+                recMonths = recMonths,
+                firstRecYear = firstRecYear,
+                lastRecYear = lastRecYear,
+                quoteText = quoteText,
+                viaTopic = viaTopic,
             )
             return ParsedHackerTubeVideo(
                 item = item,
                 categoryIds = resolvedCatIds,
                 relatedEdges = hnRelatedEdges,
             )
+        }
+
+        private fun parseQuoteText(obj: JSONObject): String? {
+            if (!obj.has("quote") || obj.isNull("quote")) return null
+            return when (val q = obj.opt("quote")) {
+                is JSONObject -> firstNonBlank(q, "text", "quote")
+                is String -> q.trim().takeIf { it.isNotEmpty() && it != "null" }
+                else -> null
+            }
         }
 
         private fun parseHnRelatedTuples(videoId: String, arr: JSONArray?): List<HackerTubeRelatedEntity> {
@@ -578,6 +629,7 @@ class HackerTubeApiClient(
                 areaName: String,
                 desc: String?,
                 count: Int,
+                areaCount: Int = 0,
             ) {
                 val cleanName = name?.trim()?.takeIf { it.isNotEmpty() } ?: return
                 val cleanId = id?.trim()?.takeIf { it.isNotEmpty() } ?: slugify(cleanName)
@@ -590,6 +642,7 @@ class HackerTubeApiClient(
                         areaName = areaName,
                         description = desc?.trim()?.takeIf { it.isNotEmpty() },
                         videoCount = count.coerceAtLeast(0),
+                        areaCount = areaCount.coerceAtLeast(0),
                     ),
                 )
             }
@@ -603,8 +656,9 @@ class HackerTubeApiClient(
                     if (nested != null) {
                         val areaName = firstNonBlank(obj, "name", "title", "area") ?: "General"
                         val areaId = firstNonBlank(obj, "id", "slug") ?: slugify(areaName)
+                        val areaCount = optIntNullable(obj, "count", "video_count", "videoCount") ?: 0
                         for (j in 0 until nested.length()) {
-                            parseTopicElement(nested.get(j), areaId, areaName)?.let {
+                            parseTopicElement(nested.get(j), areaId, areaName, areaCount)?.let {
                                 out.putIfAbsent(it.id, it)
                             }
                         }
@@ -629,13 +683,14 @@ class HackerTubeApiClient(
                         val areaObj = areas.optJSONObject(i) ?: continue
                         val areaName = firstNonBlank(areaObj, "name", "title", "area") ?: "General"
                         val areaId = firstNonBlank(areaObj, "id", "slug") ?: slugify(areaName)
+                        val areaCount = optIntNullable(areaObj, "count", "video_count", "videoCount") ?: 0
                         // Official taxonomy.json uses `categories[]`; legacy fixtures may use `topics[]`
                         val children = areaObj.optJSONArray("categories")
                             ?: areaObj.optJSONArray("topics")
                             ?: areaObj.optJSONArray("items")
                         if (children != null) {
                             for (j in 0 until children.length()) {
-                                parseTopicElement(children.get(j), areaId, areaName)?.let {
+                                parseTopicElement(children.get(j), areaId, areaName, areaCount)?.let {
                                     out.putIfAbsent(it.id, it)
                                 }
                             }
@@ -751,14 +806,33 @@ class HackerTubeApiClient(
             )
         }
 
+        fun parseExportManifestJson(raw: String): HackerTubeExportManifest {
+            val obj = JSONObject(raw)
+            val zipObj = obj.optJSONObject("zip")
+            return HackerTubeExportManifest(
+                name = firstNonBlank(obj, "name") ?: "hackertube-data",
+                generated = firstNonBlank(obj, "generated").orEmpty(),
+                videos = optIntNullable(obj, "videos") ?: 0,
+                mentions = optIntNullable(obj, "mentions") ?: 0,
+                zipBytes = zipObj?.let { optLongNullable(it, "bytes") } ?: optLongNullable(obj, "zip_bytes"),
+            )
+        }
+
         private fun parseTopicElement(
             elem: Any?,
             areaId: String,
             areaName: String,
+            areaCount: Int = 0,
         ): HackerTubeTopicEntity? {
             return when (elem) {
                 is String -> elem.trim().takeIf { it.isNotEmpty() }?.let {
-                    HackerTubeTopicEntity(id = slugify(it), name = it, areaId = areaId, areaName = areaName)
+                    HackerTubeTopicEntity(
+                        id = slugify(it),
+                        name = it,
+                        areaId = areaId,
+                        areaName = areaName,
+                        areaCount = areaCount.coerceAtLeast(0),
+                    )
                 }
                 is JSONObject -> {
                     val name = firstNonBlank(elem, "name", "title", "topic", "label") ?: return null
@@ -770,6 +844,7 @@ class HackerTubeApiClient(
                         areaName = areaName,
                         description = firstNonBlank(elem, "description", "summary"),
                         videoCount = optIntNullable(elem, "count", "video_count", "videoCount") ?: 0,
+                        areaCount = areaCount.coerceAtLeast(0),
                     )
                 }
                 else -> null
