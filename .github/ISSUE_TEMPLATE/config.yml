@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Devanshyadav118/curio/discussions
+    about: Ask questions, share feedback, or discuss an idea before it becomes an issue.
+  - name: Security vulnerability
+    url: https://github.com/Devanshyadav118/curio/security/advisories/new
+    about: Report a suspected security vulnerability privately.

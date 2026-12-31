@@ -13,7 +13,7 @@ What changed and *why* it supports Curio's intentional-consumption goals.
 - [ ] Tested on real data / honest empty states (no fabricated metrics or screenshots)
 
 ## Attribution & Architecture Checklist
-- [ ] No parallel independent Media3 player UI introduced (in-app playback reserved for TeamNewPipe NewPlayer via Hilt).
+- [ ] No parallel independent Media3 player UI introduced (in-app playback reserved for the vendored TeamNewPipe NewPlayer module).
 - [ ] No undocumented external APIs or DRM/download-restriction bypasses added.
 - [ ] If any dependency/asset was added, removed, or updated:
   - [ ] Official upstream repository and exact SPDX licence verified

@@ -1,13 +1,43 @@
 # Roadmap
 
-- **Milestone 0 — Research & Feasibility (Done)**: Audited NewPlayer (migrated to Codeberg, requires Hilt DI, no Maven Central artifact), HackerTube (public dataset exports vs undocumented internal routes), PipePipe plugin boundaries, and YouTube official API limits.
-- **Milestone 1 — Light-First 4-Tab Shell & Progressive Downloads (Active)**: Home, Discover, Library (incl. Share Intent Inbox), Downloads; custom Curio logo; zero fabricated metrics; RSS/Atom (`XmlPullParser`); HackerTube public JSON/JSONL dataset adapter; WorkManager + OkHttp resumable downloads for permitted progressive HTTP media files + real `StatFs` free-space readout.
-- **Milestone 2 — On-Demand Stream Resolution & Expiry Refresh (Done)**: Room v2 ephemeral stream cache (`streamResolvedAtEpochMs`, `streamExpiresAtEpochMs`, `resolverKey`) with `MIGRATION_1_2`, `ContentSource.resolvePlayableStream(item, forceRefresh)`, automatic expiry check and single retry refresh, and explicit adaptive HLS/DASH download guard.
-- **Milestone 3 — Full TeamNewPipe NewPlayer + Hilt DI Integration (In Progress)**:
-  1. *(Done)* Migrated host DI to **Dagger Hilt `2.61`** (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `@EntryPoint` for `MediaDownloadWorker`).
-  2. *(Done)* Removed the parallel standalone Media3 player UI and controller; replaced with `NewPlayerHostScreen` and opt-in composite build hook (`-Pcurio.newplayer.dir`).
-  3. *(Pending external checkout)* Pin a verified Codeberg commit/release of `TeamNewPipe/NewPlayer`, audit every file header SPDX identifier (`GPL-3.0-or-later` vs `GPL-3.0-only`), add the matching root `LICENSE`, and bind Curio's on-demand stream resolver to NewPlayer's `MediaRepository`.
-- **Milestone 4 — Adaptive Offline Downloads via Media3 `DownloadService` (Done)**: Added `CurioMediaDownloadService` (`foregroundServiceType="dataSync"`), `AdaptiveDownloadBridge` (`SimpleCache` + `StandaloneDatabaseProvider` + `NoOpCacheEvictor` + `DownloadManager` + Room progress syncing), `AdaptiveDownloadScheduler`, `media3-database`, Room **v3** (`MIGRATION_2_3`), and runtime `POST_NOTIFICATIONS` on Android 13+, while keeping progressive HTTP downloads on WorkManager. NewPlayer will reuse `AdaptiveDownloadBridge.cacheDataSourceFactory` once attached.
-- **Milestone 4b — Built-In Hacker's Tube Onboarding & Extractor Seam (Done)**: Room **v4** (`MIGRATION_3_4`) with `isBuiltIn`, `isEnabled`, `etag`, `lastModified`, and `lastSyncError`; automatic first-launch initialization of `builtin_hackertube`; conditional HTTP caching (`304`, 6h freshness window); dynamic Home category chips and non-blocking offline retry states.
-- **Milestone 4c — Complete Native HackerTube Experience & NewPipeExtractor (Done; live runtime QA pending)**: Room **v5** (`MIGRATION_4_5`) adding topics, HN mentions, related-video edges, cross-refs, and import progress; `HackerTubeApiClient` (live API first) + resumable streaming `HackerTubeZipImporter` (`hackertube-data.zip`, ODC-By 1.0 fallback); `HackerTubeRecommendationEngine` (likes, watch history, dismissals + Reset personalization); `NewPipeExtractor v0.27.2` via JitPack + `OkHttpNewPipeDownloader` + lazy metadata backfill; `For You | Recent | Longs | topics` chips, full Discover catalogue search & Areas/Topics browser, Library `Liked` tab, and video detail `Why HN likes it` / collapsible `HN mentions` / `Related videos`.
-- **Milestone 5 — Visual Audit & Polish (Planned)**: Verify live `hackertube.org` responses on device, pin Codeberg `TeamNewPipe/NewPlayer` commit & finalize root `LICENSE`, and expand Robolectric/Compose UI accessibility tests.
+Curio is in public alpha. The roadmap is intentionally focused: make the first public version reliable, understandable, and easy to install before adding major new surfaces.
+
+## Now — first public preview
+
+- [x] Publish the first public APK through GitHub Releases
+- [x] Add the GPL-3.0-or-later licence and complete public attribution
+- [x] Rewrite the README around Curio's purpose and philosophy
+- [x] Add issue templates, Discussions, security reporting, Dependabot, and Android CI
+- [ ] Collect device and playback reports from early testers
+- [ ] Add clean, current screenshots to the README and release page
+- [ ] Fix the highest-impact playback, download, and first-launch issues from alpha feedback
+
+## Next — reliability and distribution
+
+- [ ] Decide the final Android package identity before stable release
+- [ ] Create and back up long-term release signing keys; document the upgrade path from preview builds
+- [ ] Expand on-device testing across Android versions, screen sizes, and network conditions
+- [ ] Improve error messages and recovery when a source or stream is unavailable
+- [ ] Add Fastlane/F-Droid metadata and reproducible release documentation
+- [ ] Publish signed stable releases with checksums and clear upgrade notes
+
+## Later — deepen intentional discovery
+
+- [ ] Better source management for RSS, datasets, and saved links
+- [ ] More transparent local personalisation controls
+- [ ] Session summaries that help users reflect without streaks or guilt mechanics
+- [ ] Accessibility and large-screen polish
+- [ ] Optional import/export of library data in an open format
+
+## Non-goals
+
+Curio will not add infinite scrolling, autoplay by default, advertising, analytics tracking, manipulative streaks, or DRM/download-restriction bypasses. A feature that increases time spent by reducing user control is a regression, even if it looks like engagement growth.
+
+## Foundations already built
+
+- Native Kotlin/Jetpack Compose Android app with Home, Discover, Library, and Downloads
+- Built-in HackerTube discovery with topics, Hacker News context, related videos, and local personalisation
+- TeamNewPipe NewPlayer playback and NewPipeExtractor stream resolution
+- RSS/Atom sources, dataset imports, Share Intent Inbox, playlists, history, and Intentional Sessions
+- Resumable progressive downloads and adaptive HLS/DASH offline caching where permitted
+- Local-first Room/DataStore storage with no Curio account, ads, or analytics

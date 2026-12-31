@@ -1,6 +1,6 @@
 # License Audit
 
-**Status:** Curio actively vendors **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** in `:new-player` and links **`TeamNewPipe/NewPipeExtractor v0.27.2`**, both under **`GPL-3.0-or-later`**. Per maintainer direction, the root `LICENSE` file is **intentionally left to be added by the project owner** prior to public redistribution.
+**Status:** Curio actively vendors **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** in `:new-player` and links **`TeamNewPipe/NewPipeExtractor v0.27.2`**, both under **`GPL-3.0-or-later`**. The root `LICENSE` file contains the full GNU GPL v3 text, and Curio is distributed under **GPL-3.0-or-later**.
 
 ## Upstream Project Licence Verification
 
@@ -27,7 +27,7 @@ All supporting runtime dependencies (`AndroidX`, `Compose`, `Material 3`, `AppCo
 
 ## Compliance Checklist Before Publishing First Release
 
-1. Add the full GNU GPL v3 `LICENSE` file to the root of `github.com/Devanshyadav118/curio` (deferred to maintainer).
+1. ✅ Root `LICENSE` file added with the full GNU GPL v3 text; Curio is licensed as GPL-3.0-or-later.
 2. Keep `new-player/src/` GPL-3.0-or-later copyright headers intact.
 3. Document pinned upstream commit (`TeamNewPipe/NewPlayer v0.3.2-alpha` / `cdcddc277047`) and `NewPipeExtractor v0.27.2`.
 4. Verify `DEPENDENCIES.md`, `THIRD_PARTY_NOTICES.md`, `SOURCES_AND_ATTRIBUTION.md`, and Settings About copy match the shipped APK.

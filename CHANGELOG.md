@@ -4,17 +4,44 @@ All notable changes to Curio are recorded here.
 
 ## Unreleased
 
-### Added
+Nothing yet.
+
+## 1.2.0-alpha.1 — 2027-01-01
+
+First public preview of Curio.
+
+### Highlights
+
+- Native Android discovery experience inspired by Andrej Karpathy's HackerTube.
+- Finite Home feed with For You, Recent, Longs, and topic browsing.
+- Discover search and topic exploration with Hacker News context and related videos.
+- Library with Liked, Watch Later, Continue Watching, History, Playlists, and Share Intent Inbox.
+- Intentional Sessions for watching with a chosen purpose and time limit.
+- TeamNewPipe NewPlayer playback with mini-player, background playback, and picture-in-picture where supported.
+- Resumable downloads and adaptive offline caching where the source permits it.
+- Local-first storage with no Curio account, ads, or analytics tracking.
+- Public GPL-3.0-or-later licensing, attribution records, issue templates, Discussions, security reporting, and Android CI.
+
+### Known limitations
+
+- This is an alpha preview, not a stable release.
+- The APK is debug-signed while long-term release signing and package identity are finalised; a future stable build may require uninstalling the preview first.
+- Some videos may fail when YouTube restricts anonymous playback or upstream extraction changes.
+- Playback, subtitle, chapter, picture-in-picture, and download behaviour can vary by source and device.
+
+### Detailed pre-release development notes
+
+#### Added
 - **YouTube account authentication** (`com.example.data.auth`, `YouTubeAuthSheet`, `OkHttpNewPipeDownloader`, `AuthenticatedYouTubePlayerPatch`): PipePipe v4.9.0-modeled WebView login and manual cookie override, `SAPISID` validation, Keystore AES-GCM encrypted session storage, host-scoped `Cookie` + `SAPISIDHASH` headers, InnerTube `WEB`/`TVHTML5` fallback, profile button & Settings management, and full logout cleanup.
 - **Strictly non-skipping categorized playback errors** (`PlaybackErrorCategory`, `CurioPlayerCoordinator`, `NewPlayerHostScreen`): playback errors pause on the failed track without advancing the queue, surfacing 9 error categories with Retry, Sign in / Reauthenticate, manual Next, Dismiss, MP4 fallback, and redacted technical details.
 - Unit and Robolectric tests (`YouTubeAuthAndErrorTest` and updated `CurioPlayerIntegrationTest`) verifying cookie parsing, `SAPISIDHASH` signing, scoped header injection, session persistence/wipe, all 9 error categories, and non-skipping queue preservation.
 - Full native **HackerTube** integration: live API client (`HackerTubeApiClient` covering `/api/feed`, `/api/list`, `/api/browse`, `/api/search`, `/api/video`, `/api/related` with HTTP 429 & HTML guards) with automatic fallback to resumable streaming **`hackertube-data.zip`** import (`HackerTubeZipImporter`, ODC-By 1.0, skipping `embeddings.npy`, preserving user flags across updates).
 
-### Changed
+#### Changed
 - Capped the playback speed dialog maximum from **5x** to **3x** and gave its toggles high-contrast colors in both light and dark themes (`PlaybackSpeedDialog`, `SpeedSelector`).
 - Brightened `CurioDarkOutline` (`#7B879B`) so dark-mode Material 3 switches and outlines remain clearly visible.
 
-### Removed
+#### Removed
 - Removed the **HackerTube** top-left badge overlay from video thumbnails (`ContentFeedItem`), the **+ Sources** button, subtitle, and stats line from Discover (`DiscoverScreen`), the subtitle and policy description from Downloads (`DownloadsScreen`), and the engine attribution footer from the player details screen (`NewPlayerHostScreen`).
 - Room schema **v5** migration (`MIGRATION_4_5`) adding `hackertube_topics`, `hackertube_mentions`, `hackertube_related`, `video_topic_cross_ref`, `dataset_import_state`, and recommendation/metadata columns on `content_items`.
 - Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** stream resolution via JitPack (`OkHttpNewPipeDownloader`, `NewPipeVideoStreamExtractor`) with `desugar_jdk_libs_nio 2.1.5`, Rhino ProGuard rules, lazy duration/view/thumbnail/description backfill, and `Restricted` error handling.
@@ -34,7 +61,7 @@ All notable changes to Curio are recorded here.
 - `NewPlayerHostScreen` displaying stream resolution status, metadata, Watch Later/Completed/Download actions, and safe external handoff.
 - Open-source repository standards: `DEPENDENCIES.md`, expanded `SOURCES_AND_ATTRIBUTION.md` Attribution Register, `THIRD_PARTY_NOTICES.md`, `LICENSE_AUDIT.md`, `CITATION.cff`, and `.github/` issue/PR templates.
 
-### Removed
+#### Removed
 - Removed the temporary parallel independent Media3 player UI and controller so Curio retains zero duplicate playback UI ahead of TeamNewPipe NewPlayer integration.
 
 ## 0.1.0 — Curio Initial Build
