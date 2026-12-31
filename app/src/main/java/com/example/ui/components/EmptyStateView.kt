@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun EmptyStateView(
     title: String,
-    body: String,
+    body: String? = null,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     primaryActionLabel: String? = null,
@@ -66,13 +66,15 @@ fun EmptyStateView(
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        if (!body.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (primaryActionLabel != null && onPrimaryAction != null) {
             Spacer(modifier = Modifier.height(18.dp))
             Button(

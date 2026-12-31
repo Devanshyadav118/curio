@@ -55,6 +55,16 @@ data class ContentItemEntity(
     val topicsCsv: String? = null,
     val areaName: String? = null,
     val isLongForm: Boolean = false,
+    val reason: String? = null,
+    val contentTypeLabel: String? = null,
+    val level: String? = null,
+    val shelfLife: String? = null,
+    val likesCount: Long? = null,
+    val recommendersCount: Int? = null,
+    val recMonths: Int? = null,
+    val firstRecYear: String? = null,
+    val lastRecYear: String? = null,
+    val quoteText: String? = null,
 )
 
 @Entity(tableName = "playlists")

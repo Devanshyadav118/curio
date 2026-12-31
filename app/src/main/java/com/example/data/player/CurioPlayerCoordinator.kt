@@ -4,8 +4,12 @@ import android.content.Context
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import com.example.data.auth.YouTubeCookieParser
 import com.example.data.repository.CurioRepository
 import com.example.model.ContentItem
+import com.example.model.PlaybackErrorCategory
+import com.example.model.PlaybackErrorClassifier
+import com.example.model.PlaybackErrorUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +48,7 @@ data class CurioPlayerUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val errorMessage: String? = null,
+    val playbackError: PlaybackErrorUiState? = null,
     val isRecovering: Boolean = false,
     val usingMuxedFallback: Boolean = false,
 )
@@ -51,13 +56,18 @@ data class CurioPlayerUiState(
 /**
  * Application-scoped coordinator owning Curio's overlay state machine (`HIDDEN | MINI | EXPANDED`),
  * strict single-instance tap-same-item guard, Room playback position persistence, and
- * `rescueStreamFault` recovery wiring for the singleton [NewPlayer].
+ * strictly **non-skipping** `rescueStreamFault` recovery wiring for the singleton [NewPlayer].
+ *
+ * Invariants:
+ * - Playback errors NEVER automatically advance or skip to another queued track.
+ * - Normal completion (`STATE_ENDED`) in queued playback remains governed by the player timeline.
  */
 class CurioPlayerCoordinator(
     @Suppress("unused") private val appContext: Context,
     private val curioRepository: CurioRepository,
     private val curioMediaRepository: CurioMediaRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val isSignedInProvider: () -> Boolean = { false },
 ) {
 
     private val _state = MutableStateFlow(CurioPlayerUiState())
@@ -84,10 +94,22 @@ class CurioPlayerCoordinator(
                     if (previousId != null && previousId != itemId) {
                         persistCurrentPosition(previousId, newPlayer)
                     }
+                    val existingDetail = curioMediaRepository.lastErrorDetailFor(itemId)
+                    val isSignedIn = isSignedInProvider()
                     _state.update {
                         it.copy(
                             activeItemId = itemId,
-                            errorMessage = curioMediaRepository.lastErrorFor(itemId),
+                            errorMessage = existingDetail?.message,
+                            playbackError = existingDetail?.let { detail ->
+                                PlaybackErrorUiState(
+                                    itemId = itemId,
+                                    category = detail.category,
+                                    message = detail.message,
+                                    technicalDetails = detail.technicalDetails,
+                                    canonicalUrl = detail.canonicalUrl,
+                                    isSignedInWhenFailed = isSignedIn,
+                                )
+                            },
                             isRecovering = false,
                             usingMuxedFallback = curioMediaRepository.isUsingMuxedFallback(itemId),
                         )
@@ -106,16 +128,48 @@ class CurioPlayerCoordinator(
         scope.launch {
             newPlayer.errorFlow.collect { error ->
                 val activeId = _state.value.activeItemId
-                val friendly = activeId?.let { curioMediaRepository.lastErrorFor(it) }
-                    ?: error.localizedMessage
-                    ?: "Playback error occurred."
-                Log.w(TAG, "Unrecovered NewPlayer error for item=$activeId: $friendly", error)
+                val existingError = _state.value.playbackError
+                if (existingError != null && existingError.itemId == activeId) {
+                    newPlayer.playWhenReady = false
+                    newPlayer.exoPlayer.value?.pause()
+                    _state.update {
+                        it.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            isRecovering = false,
+                        )
+                    }
+                    return@collect
+                }
+                val isSignedIn = isSignedInProvider()
+                val knownDetail = activeId?.let { curioMediaRepository.lastErrorDetailFor(it) }
+                val (category, friendly) = if (knownDetail != null) {
+                    knownDetail.category to knownDetail.message
+                } else {
+                    PlaybackErrorClassifier.classifyThrowable(error, isSignedIn = isSignedIn)
+                }
+                val safeTech = knownDetail?.technicalDetails
+                    ?: YouTubeCookieParser.redactSensitiveText(
+                        "${error::class.java.simpleName}: ${error.message.orEmpty()}",
+                    )
+                Log.w(TAG, "Playback error (non-skipping) item=$activeId category=$category: $friendly")
+                newPlayer.playWhenReady = false
+                newPlayer.exoPlayer.value?.pause()
                 _state.update {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
                         isRecovering = false,
                         errorMessage = friendly,
+                        playbackError = PlaybackErrorUiState(
+                            itemId = activeId.orEmpty(),
+                            category = category,
+                            message = friendly,
+                            technicalDetails = safeTech,
+                            canonicalUrl = knownDetail?.canonicalUrl,
+                            isSignedInWhenFailed = isSignedIn,
+                            isDismissed = false,
+                        ),
                     )
                 }
             }
@@ -126,9 +180,12 @@ class CurioPlayerCoordinator(
 
     /**
      * Wired directly into `NewPlayerImpl.rescueStreamFault`.
-     * Attempt 1: invalidate cached URLs and force fresh extraction via NewPipeExtractor.
-     * Attempt 2: switch to progressive muxed MP4 fallback when adaptive manifest fails.
-     * After max attempts, records an honest error message and yields [NoResponse].
+     *
+     * - Permanent/non-transient faults (Unavailable/Deleted, Region, Bot/CAPTCHA, Auth/Session,
+     *   Unsupported Media) pause immediately on the current track with NO retry loop.
+     * - Transient faults (Network, Temporary Server, Stream Extraction) may attempt up to
+     *   [MAX_RECOVERY_ATTEMPTS] in-place refreshes on the SAME track (including muxed MP4 fallback).
+     * - **NEVER** skips or advances to another track in the queue on any playback error.
      */
     suspend fun handleStreamFault(
         item: String?,
@@ -137,65 +194,96 @@ class CurioPlayerCoordinator(
         @Suppress("UNUSED_PARAMETER") repository: MediaRepository,
     ): StreamExceptionResponse {
         val itemId = item ?: _state.value.activeItemId ?: return NoResponse()
-        // If extractor already classified this as restricted/external-only/no-stream, do not retry blindly
-        val knownReason = curioMediaRepository.lastErrorFor(itemId)
-        if (!knownReason.isNullOrBlank() &&
-            (knownReason.contains("restricted", ignoreCase = true) ||
-                knownReason.contains("private", ignoreCase = true) ||
-                knownReason.contains("paid", ignoreCase = true) ||
-                knownReason.contains("deleted", ignoreCase = true) ||
-                knownReason.contains("not supported", ignoreCase = true) ||
-                knownReason.contains("unavailable", ignoreCase = true) ||
-                knownReason.contains("LOGIN_REQUIRED", ignoreCase = true) ||
-                knownReason.contains("not a bot", ignoreCase = true) ||
-                knownReason.contains("blocked anonymous", ignoreCase = true))
-        ) {
-            _state.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    isRecovering = false,
-                    errorMessage = knownReason,
-                )
-            }
-            return NoResponse()
+        val isSignedIn = isSignedInProvider()
+        val knownDetail = curioMediaRepository.lastErrorDetailFor(itemId)
+        val (classifiedCategory, classifiedMessage) = if (knownDetail != null) {
+            knownDetail.category to knownDetail.message
+        } else {
+            PlaybackErrorClassifier.classifyThrowable(exception, isSignedIn = isSignedIn)
         }
 
-        val attempts = (recoveryAttempts[itemId] ?: 0) + 1
-        recoveryAttempts[itemId] = attempts
-        if (attempts <= MAX_RECOVERY_ATTEMPTS) {
-            val useMuxedFallback = attempts >= 2
-            Log.i(TAG, "Attempting stream recovery #$attempts for $itemId (muxedFallback=$useMuxedFallback)")
-            curioMediaRepository.invalidate(itemId, forceMuxedFallback = useMuxedFallback)
-            _state.update {
-                it.copy(
-                    isRecovering = true,
-                    errorMessage = null,
-                    usingMuxedFallback = useMuxedFallback,
-                )
+        val isNonTransient = classifiedCategory in setOf(
+            PlaybackErrorCategory.UNAVAILABLE_DELETED,
+            PlaybackErrorCategory.REGION_RESTRICTED,
+            PlaybackErrorCategory.BOT_VERIFICATION,
+            PlaybackErrorCategory.AUTH_SESSION,
+            PlaybackErrorCategory.UNSUPPORTED_MEDIA,
+        )
+
+        if (!isNonTransient) {
+            val attempts = (recoveryAttempts[itemId] ?: 0) + 1
+            recoveryAttempts[itemId] = attempts
+            if (attempts <= MAX_RECOVERY_ATTEMPTS) {
+                val useMuxedFallback = attempts >= 2
+                Log.i(TAG, "Attempting in-track recovery #$attempts for $itemId (muxedFallback=$useMuxedFallback)")
+                curioMediaRepository.invalidate(itemId, forceMuxedFallback = useMuxedFallback)
+                _state.update {
+                    it.copy(
+                        isRecovering = true,
+                        errorMessage = null,
+                        playbackError = null,
+                        usingMuxedFallback = useMuxedFallback,
+                    )
+                }
+                return ReplaceItemResponse(itemId)
             }
-            return ReplaceItemResponse(itemId)
         }
 
-        val message = knownReason
-            ?: exception.localizedMessage
-            ?: "Could not play this video stream. Try refreshing or opening externally."
+        // Strict non-skipping policy: pause on the failed track, keep queue order & position untouched.
+        attachedPlayer?.let { player ->
+            player.playWhenReady = false
+            player.exoPlayer.value?.pause()
+        }
+
+        val safeTech = knownDetail?.technicalDetails
+            ?: YouTubeCookieParser.redactSensitiveText(
+                "${exception::class.java.simpleName}: ${exception.message.orEmpty()}",
+            )
+
         _state.update {
             it.copy(
+                activeItemId = itemId,
                 isPlaying = false,
                 isBuffering = false,
                 isRecovering = false,
-                errorMessage = message,
+                errorMessage = classifiedMessage,
+                playbackError = PlaybackErrorUiState(
+                    itemId = itemId,
+                    category = classifiedCategory,
+                    message = classifiedMessage,
+                    technicalDetails = safeTech,
+                    canonicalUrl = knownDetail?.canonicalUrl,
+                    isSignedInWhenFailed = isSignedIn,
+                    isDismissed = false,
+                ),
             )
         }
         return NoResponse()
     }
 
     /**
+     * Dismisses the visible error banner without changing the queue or advancing playback.
+     * The current track remains selected and paused in its queue position.
+     */
+    fun dismissPlaybackError() {
+        attachedPlayer?.let { player ->
+            player.playWhenReady = false
+            player.exoPlayer.value?.pause()
+        }
+        _state.update { current ->
+            current.copy(
+                isPlaying = false,
+                isBuffering = false,
+                isRecovering = false,
+                errorMessage = null,
+                playbackError = current.playbackError?.copy(isDismissed = true),
+            )
+        }
+    }
+
+    /**
      * Opens a video (or queue) on the singleton [NewPlayer].
-     *
-     * **Single-instance tap-same-item guard**: tapping the already-active video when playback
-     * is live simply expands the overlay without restarting or re-preparing the stream.
+     * Preserves exact playlist sequence starting from [item] onward with no item cap.
      */
     fun openOrExpand(
         item: ContentItem,
@@ -205,7 +293,8 @@ class CurioPlayerCoordinator(
         val currentState = _state.value
         val alreadyActive = currentState.activeItemId == item.id &&
             player.playBackMode.value != PlayMode.IDLE &&
-            currentState.errorMessage == null
+            currentState.errorMessage == null &&
+            currentState.playbackError == null
 
         if (alreadyActive) {
             _state.update { it.copy(overlayMode = PlayerOverlayMode.EXPANDED) }
@@ -215,20 +304,26 @@ class CurioPlayerCoordinator(
         recoveryAttempts.remove(item.id)
         curioMediaRepository.clearError(item.id)
 
-        // Remember resume point if item was partially watched and not completed
         pendingResume = if (!item.isCompleted && item.lastPositionMs >= RESUME_THRESHOLD_MS) {
             item.id to item.lastPositionMs
         } else {
             null
         }
 
-        val queueIds = queue.map { it.id }.ifEmpty { listOf(item.id) }
+        val startIndex = queue.indexOfFirst { it.id == item.id }
+        val orderedQueue = if (startIndex >= 0) {
+            queue.drop(startIndex).distinctBy { it.id }
+        } else {
+            (listOf(item) + queue.filter { it.id != item.id }).distinctBy { it.id }
+        }
+        val queueIds = orderedQueue.map { it.id }.ifEmpty { listOf(item.id) }
         _state.update {
             it.copy(
                 overlayMode = PlayerOverlayMode.EXPANDED,
                 activeItemId = item.id,
                 queueIds = queueIds,
                 errorMessage = null,
+                playbackError = null,
                 isBuffering = true,
                 isRecovering = false,
                 positionMs = pendingResume?.second ?: 0L,
@@ -243,23 +338,62 @@ class CurioPlayerCoordinator(
 
         player.playWhenReady = true
         player.playStream(item.id, PlayMode.EMBEDDED_VIDEO)
-        queue.filter { it.id != item.id }.forEach { queued ->
+        orderedQueue.drop(1).forEach { queued ->
             player.addToPlaylist(queued.id)
         }
     }
 
     /**
-     * Retries the currently active item with fresh extraction.
+     * Explicit user-initiated Next track navigation. Never invoked automatically on errors.
+     */
+    fun skipToNext(): Boolean {
+        val currentQueue = _state.value.queueIds
+        val activeId = _state.value.activeItemId ?: return false
+        val idx = currentQueue.indexOf(activeId)
+        if (idx < 0 || idx + 1 >= currentQueue.size) return false
+        val nextId = currentQueue[idx + 1]
+        val remaining = currentQueue.drop(idx + 1)
+        val player = attachedPlayer ?: return false
+        recoveryAttempts.remove(nextId)
+        curioMediaRepository.clearError(nextId)
+        _state.update {
+            it.copy(
+                activeItemId = nextId,
+                queueIds = remaining,
+                errorMessage = null,
+                playbackError = null,
+                isBuffering = true,
+                isRecovering = false,
+            )
+        }
+        val exo = player.exoPlayer.value
+        if (exo != null && exo.hasNextMediaItem()) {
+            exo.seekToNextMediaItem()
+            exo.prepare()
+            exo.playWhenReady = true
+            exo.play()
+        } else {
+            player.playWhenReady = true
+            player.playStream(nextId, PlayMode.EMBEDDED_VIDEO)
+            remaining.drop(1).forEach { player.addToPlaylist(it) }
+        }
+        return true
+    }
+
+    /**
+     * Retries the currently active item with fresh extraction (preserving queue tail).
      */
     fun retryCurrent(forceMuxedFallback: Boolean = false) {
         val player = attachedPlayer ?: return
         val itemId = _state.value.activeItemId ?: return
+        val remaining = _state.value.queueIds
         recoveryAttempts.remove(itemId)
         curioMediaRepository.invalidate(itemId, forceMuxedFallback = forceMuxedFallback)
         curioMediaRepository.clearError(itemId)
         _state.update {
             it.copy(
                 errorMessage = null,
+                playbackError = null,
                 isBuffering = true,
                 isRecovering = true,
                 usingMuxedFallback = forceMuxedFallback,
@@ -267,6 +401,8 @@ class CurioPlayerCoordinator(
         }
         player.playWhenReady = true
         player.playStream(itemId, PlayMode.EMBEDDED_VIDEO)
+        val tailStart = remaining.indexOf(itemId).let { idx -> if (idx >= 0) idx + 1 else 0 }
+        remaining.drop(tailStart).forEach { player.addToPlaylist(it) }
     }
 
     fun collapseToMini() {
@@ -344,6 +480,7 @@ class CurioPlayerCoordinator(
                     positionMs = position,
                     durationMs = duration,
                     errorMessage = null,
+                    playbackError = null,
                 )
             }
         } else {

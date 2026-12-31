@@ -77,11 +77,6 @@ fun DownloadsScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Text(
-                    text = stringResource(R.string.downloads_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 // Real free device storage via StatFs
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -119,7 +114,7 @@ fun DownloadsScreen(
                 ) {
                     EmptyStateView(
                         title = stringResource(R.string.downloads_empty_title),
-                        body = stringResource(R.string.downloads_empty_body),
+                        body = null,
                         icon = Icons.Rounded.Download,
                     )
                 }

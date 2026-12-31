@@ -125,18 +125,52 @@ interface HackerTubeDao {
         INNER JOIN video_topics vt ON vt.videoId = ci.id OR vt.videoId = ci.resolverKey
         WHERE vt.topicId = :topicId
         ORDER BY COALESCE(ci.recommendationScore, 0.0) DESC, COALESCE(ci.lastMentionedAtEpochMs, ci.savedAtEpochMs) DESC
-        LIMIT :limit
+        LIMIT :limit OFFSET :offset
         """,
     )
-    suspend fun getVideosForTopic(topicId: String, limit: Int = 200): List<ContentItemEntity>
+    suspend fun getVideosForTopic(topicId: String, limit: Int = 200, offset: Int = 0): List<ContentItemEntity>
 
     @Query(
         """
         SELECT ci.* FROM content_items ci
         WHERE LOWER(COALESCE(ci.areaName, '')) = LOWER(:areaName)
         ORDER BY COALESCE(ci.recommendationScore, 0.0) DESC, COALESCE(ci.lastMentionedAtEpochMs, ci.savedAtEpochMs) DESC
-        LIMIT :limit
+        LIMIT :limit OFFSET :offset
         """,
     )
-    suspend fun getVideosForArea(areaName: String, limit: Int = 250): List<ContentItemEntity>
+    suspend fun getVideosForArea(areaName: String, limit: Int = 250, offset: Int = 0): List<ContentItemEntity>
+
+    @Query("SELECT * FROM hackertube_playlists ORDER BY sortOrder ASC, title ASC")
+    fun observeCuratedPlaylists(): Flow<List<HackerTubePlaylistEntity>>
+
+    @Query("SELECT * FROM hackertube_playlists ORDER BY sortOrder ASC, title ASC")
+    suspend fun getAllCuratedPlaylists(): List<HackerTubePlaylistEntity>
+
+    @Query("SELECT * FROM hackertube_playlists WHERE slug = :slug LIMIT 1")
+    suspend fun getCuratedPlaylist(slug: String): HackerTubePlaylistEntity?
+
+    @Query("SELECT COUNT(*) FROM hackertube_playlists")
+    suspend fun countCuratedPlaylists(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCuratedPlaylists(playlists: List<HackerTubePlaylistEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCuratedPlaylistVideos(rows: List<HackerTubePlaylistVideoEntity>)
+
+    @Query("DELETE FROM hackertube_playlist_videos WHERE playlistSlug = :slug")
+    suspend fun deleteCuratedPlaylistVideos(slug: String)
+
+    @Query("SELECT * FROM hackertube_playlist_videos WHERE playlistSlug = :slug ORDER BY position ASC")
+    suspend fun getCuratedPlaylistVideoRefs(slug: String): List<HackerTubePlaylistVideoEntity>
+
+    @Query(
+        """
+        SELECT ci.* FROM content_items ci
+        INNER JOIN hackertube_playlist_videos pv ON pv.videoId = ci.id OR pv.videoId = ci.resolverKey
+        WHERE pv.playlistSlug = :slug
+        ORDER BY pv.position ASC
+        """,
+    )
+    suspend fun getCuratedPlaylistContentItems(slug: String): List<ContentItemEntity>
 }

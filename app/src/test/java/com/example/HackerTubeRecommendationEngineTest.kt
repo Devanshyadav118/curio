@@ -139,4 +139,41 @@ class HackerTubeRecommendationEngineTest {
         )
         assertEquals(listOf("x"), longs.map { it.id })
     }
+
+    @Test
+    fun applyFiltersAndSort_supportsTypeEvergreenLikeRatioAndHiddenGems() {
+        val highRatioLecture = sampleItem("lec1").copy(
+            contentTypeLabel = "lecture",
+            shelfLife = "evergreen",
+            viewCount = 10_000L,
+            likesCount = 1_200L,
+        )
+        val lowRatioLecture = sampleItem("lec2").copy(
+            contentTypeLabel = "lecture",
+            shelfLife = "evergreen",
+            viewCount = 50_000L,
+            likesCount = 1_000L,
+        )
+        val newsDemo = sampleItem("demo").copy(
+            contentTypeLabel = "demo",
+            shelfLife = "timely",
+            viewCount = 250_000L,
+            likesCount = 15_000L,
+        )
+
+        val filtered = HackerTubeRecommendationEngine.applyFiltersAndSort(
+            listOf(lowRatioLecture, newsDemo, highRatioLecture),
+            com.example.model.HackerTubeFilterState(
+                type = "lecture",
+                evergreenOnly = true,
+                sort = "liked",
+            ),
+        )
+        assertEquals(listOf("lec1", "lec2"), filtered.map { it.id })
+
+        val hiddenGems = HackerTubeRecommendationEngine.filterHiddenGems(
+            listOf(lowRatioLecture, newsDemo, highRatioLecture),
+        )
+        assertEquals(listOf("lec2", "lec1"), hiddenGems.map { it.id })
+    }
 }

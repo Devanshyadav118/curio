@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -87,6 +88,7 @@ fun LibraryScreen(
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onPlayAll: (List<ContentItem>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedSection by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
@@ -127,15 +129,34 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (selectedSection == LibrarySection.HISTORY && uiState.historyItems.isNotEmpty()) {
-                        TextButton(onClick = onClearHistory) {
-                            Text(stringResource(R.string.library_clear_history))
+                    val activeList = when (selectedSection) {
+                        LibrarySection.LIKED -> uiState.likedItems
+                        LibrarySection.WATCH_LATER -> uiState.watchLaterItems
+                        LibrarySection.CONTINUE -> uiState.continueWatchingItems
+                        LibrarySection.HISTORY -> uiState.historyItems
+                        else -> emptyList()
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (activeList.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onPlayAll(activeList) },
+                                modifier = Modifier.testTag("library_play_all_button"),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(stringResource(R.string.action_play_all))
+                            }
                         }
-                    } else if (selectedSection == LibrarySection.PLAYLISTS) {
-                        OutlinedButton(onClick = { showCreatePlaylist = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text(stringResource(R.string.library_create_playlist))
+                        if (selectedSection == LibrarySection.HISTORY && uiState.historyItems.isNotEmpty()) {
+                            TextButton(onClick = onClearHistory) {
+                                Text(stringResource(R.string.library_clear_history))
+                            }
+                        } else if (selectedSection == LibrarySection.PLAYLISTS) {
+                            OutlinedButton(onClick = { showCreatePlaylist = true }) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(stringResource(R.string.library_create_playlist))
+                            }
                         }
                     }
                 }
@@ -489,6 +510,7 @@ private fun ContentListSection(
                     onDownload = onDownload,
                     onAddToPlaylist = onAddToPlaylist,
                     onDelete = onDeleteItem,
+                    preferVideoFrames = uiState.preferences.preferVideoFrames,
                 )
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,

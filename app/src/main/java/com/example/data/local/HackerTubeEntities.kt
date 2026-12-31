@@ -15,6 +15,36 @@ data class HackerTubeTopicEntity(
     val areaName: String,
     val description: String? = null,
     val videoCount: Int = 0,
+    val areaCount: Int = 0,
+)
+
+@Entity(
+    tableName = "hackertube_playlists",
+    indices = [Index("tier"), Index("sortOrder")],
+)
+data class HackerTubePlaylistEntity(
+    @PrimaryKey val slug: String,
+    val title: String,
+    val pitch: String,
+    val intro: String = "",
+    val tier: String = "deep",
+    val kind: String? = null,
+    val minutes: Int = 0,
+    val videoCount: Int = 0,
+    val coverVideoIdsCsv: String = "",
+    val sortOrder: Int = 0,
+)
+
+@Entity(
+    tableName = "hackertube_playlist_videos",
+    primaryKeys = ["playlistSlug", "videoId"],
+    indices = [Index("playlistSlug"), Index("position")],
+)
+data class HackerTubePlaylistVideoEntity(
+    val playlistSlug: String,
+    val videoId: String,
+    val position: Int,
+    val note: String? = null,
 )
 
 @Entity(
@@ -71,4 +101,9 @@ data class DatasetImportStateEntity(
     val lastCompletedAtEpochMs: Long? = null,
     val lastError: String? = null,
     val activeBackend: String? = null,
+    val manifestGenerated: String? = null,
+    val manifestVideos: Int? = null,
+    val manifestMentions: Int? = null,
+    val manifestZipBytes: Long? = null,
+    val newlyAddedVideos: Int = 0,
 )

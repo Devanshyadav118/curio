@@ -24,6 +24,7 @@ import com.example.data.player.MergedStreams
 import com.example.data.player.MergingMediaSourceFactory
 import com.example.data.player.PlayerOverlayMode
 import com.example.data.player.StreamRoute
+import com.example.data.remote.HackerTubeFeedPage
 import com.example.data.remote.MediaProbeResult
 import com.example.data.remote.VideoStreamExtractor
 import com.example.data.repository.BuiltInSyncOutcome
@@ -38,8 +39,13 @@ import com.example.model.ExtractedChapter
 import com.example.model.ExtractedStream
 import com.example.model.ExtractedSubtitle
 import com.example.model.FeedSource
+import com.example.model.HackerTubeFilterState
 import com.example.model.HackerTubeMention
+import com.example.model.HackerTubePlaylistDetail
+import com.example.model.HackerTubePlaylistSummary
+import com.example.model.HackerTubeStats
 import com.example.model.HackerTubeTopic
+import com.example.model.PlaybackErrorCategory
 import com.example.model.Playlist
 import com.example.model.ResolvedStreamBundle
 import com.example.model.StreamBundle
@@ -403,6 +409,98 @@ class CurioPlayerIntegrationTest {
         assertEquals("Video is private or restricted.", coordinator.state.value.errorMessage)
     }
 
+    @Test
+    fun coordinator_openOrExpand_preservesUnrestrictedQueueFromTappedMiddleTrack() = runTest {
+        val queue = (1..45).map { idx -> sampleItem(id = "vid-$idx") }
+        val curioRepo = FakeCurioRepository(items = queue)
+        val extractor = FakeVideoStreamExtractor(result = ResolvedStreamBundle.Success(sampleBundle()))
+        val mediaRepo = CurioMediaRepository(curioRepo, extractor)
+        val coordinator = CurioPlayerCoordinator(context, curioRepo, mediaRepo, scope = backgroundScope)
+        val fakePlayer = FakeNewPlayer(mediaRepo)
+        coordinator.attach(fakePlayer)
+
+        coordinator.openOrExpand(queue[10], queue)
+        assertEquals(35, coordinator.state.value.queueIds.size)
+        assertEquals("vid-11", coordinator.state.value.queueIds.first())
+        assertEquals("vid-45", coordinator.state.value.queueIds.last())
+    }
+
+    @Test
+    fun coordinator_handleStreamFault_neverAutoSkipsQueuedTrackAndPreservesQueue() = runTest {
+        val bad = sampleItem(id = "yt-bad")
+        val good = sampleItem(id = "yt-good")
+        val third = sampleItem(id = "yt-third")
+        val curioRepo = FakeCurioRepository(items = listOf(bad, good, third))
+        val extractor = FakeVideoStreamExtractor(
+            result = ResolvedStreamBundle.Restricted(
+                bad.canonicalUrl,
+                "YouTube probably temporarily blocked anonymous watch access with this IP , got error LOGIN_REQUIRED: \"Sign in to confirm that you're not a bot\"",
+            ),
+        )
+        val mediaRepo = CurioMediaRepository(curioRepo, extractor)
+        val coordinator = CurioPlayerCoordinator(context, curioRepo, mediaRepo, scope = backgroundScope)
+        val fakePlayer = FakeNewPlayer(mediaRepo)
+        coordinator.attach(fakePlayer)
+        coordinator.openOrExpand(bad, listOf(bad, good, third))
+        try {
+            mediaRepo.getMediaItem(bad.id)
+        } catch (_: IOException) {
+            // Expected to populate BOT_VERIFICATION error reason
+        }
+
+        val response = coordinator.handleStreamFault(bad.id, null, IOException("LOGIN_REQUIRED"), mediaRepo)
+        assertTrue(response is NoResponse)
+        assertEquals(bad.id, coordinator.state.value.activeItemId)
+        assertEquals(listOf(bad.id, good.id, third.id), coordinator.state.value.queueIds)
+        assertFalse(coordinator.state.value.isPlaying)
+        assertFalse(fakePlayer.playWhenReady)
+        assertEquals(PlaybackErrorCategory.BOT_VERIFICATION, coordinator.state.value.playbackError?.category)
+        assertTrue(coordinator.state.value.playbackError?.showSignInAction == true)
+
+        // Dismissing the error card must keep the failed track paused in its queue slot
+        coordinator.dismissPlaybackError()
+        assertTrue(coordinator.state.value.playbackError?.isDismissed == true)
+        assertNull(coordinator.state.value.errorMessage)
+        assertEquals(bad.id, coordinator.state.value.activeItemId)
+        assertEquals(listOf(bad.id, good.id, third.id), coordinator.state.value.queueIds)
+
+        // Only explicit user manual Next advances to the following queued track
+        coordinator.skipToNext()
+        assertEquals(good.id, coordinator.state.value.activeItemId)
+        assertEquals(listOf(good.id, third.id), coordinator.state.value.queueIds)
+    }
+
+    @Test
+    fun coordinator_handleStreamFault_networkTimeoutPausesWithoutSkippingAndRetryPreservesQueueTail() = runTest {
+        val first = sampleItem(id = "yt-1")
+        val second = sampleItem(id = "yt-2")
+        val curioRepo = FakeCurioRepository(items = listOf(first, second))
+        val extractor = FakeVideoStreamExtractor(result = ResolvedStreamBundle.Success(sampleBundle()))
+        val mediaRepo = CurioMediaRepository(curioRepo, extractor)
+        val coordinator = CurioPlayerCoordinator(context, curioRepo, mediaRepo, scope = backgroundScope)
+        val fakePlayer = FakeNewPlayer(mediaRepo)
+        coordinator.attach(fakePlayer)
+        coordinator.openOrExpand(first, listOf(first, second))
+
+        // Exhaust automatic recovery retries
+        coordinator.handleStreamFault(first.id, null, IOException("HTTP 403"), mediaRepo)
+        coordinator.handleStreamFault(first.id, null, IOException("DASH fail"), mediaRepo)
+        val finalResp = coordinator.handleStreamFault(
+            first.id,
+            null,
+            java.net.SocketTimeoutException("Timed out connecting"),
+            mediaRepo,
+        )
+        assertTrue(finalResp is NoResponse)
+        assertEquals(first.id, coordinator.state.value.activeItemId)
+        assertEquals(listOf(first.id, second.id), coordinator.state.value.queueIds)
+        assertEquals(PlaybackErrorCategory.NETWORK, coordinator.state.value.playbackError?.category)
+
+        coordinator.retryCurrent()
+        assertEquals(first.id, coordinator.state.value.activeItemId)
+        assertEquals(listOf(first.id, second.id), coordinator.state.value.queueIds)
+    }
+
     // --- Fakes ---
 
     private class RecordingMediaSourceFactory : MediaSource.Factory {
@@ -453,26 +551,44 @@ class CurioPlayerIntegrationTest {
         override val feedSources: Flow<List<FeedSource>> = MutableStateFlow(emptyList())
         override val playlists: Flow<List<Playlist>> = MutableStateFlow(emptyList())
         override val playlistItemMap: Flow<Map<String, Set<String>>> = MutableStateFlow(emptyMap())
+        override val curatedPlaylists: Flow<List<HackerTubePlaylistSummary>> = MutableStateFlow(emptyList())
         override val downloads: Flow<List<DownloadTask>> = MutableStateFlow(initialDownloads)
         override val preferences: Flow<CurioPreferences> = MutableStateFlow(CurioPreferences())
         override val topics: Flow<List<HackerTubeTopic>> = MutableStateFlow(emptyList())
         override val hackerTubeImportState: Flow<DatasetImportState?> = MutableStateFlow(null)
         override val relatedAdjacency: Flow<Map<String, Set<String>>> = MutableStateFlow(emptyMap())
+        override val favoriteItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
+        override val watchLaterItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
+        override val historyItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
+        override val continueWatchingItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
+        override val inboxItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
+        override val signalItems: Flow<List<ContentItem>> = MutableStateFlow(emptyList())
         override fun observeMentionsForVideo(videoId: String): Flow<List<HackerTubeMention>> = emptyFlow()
         override fun observeRelatedForVideo(contentId: String, videoKey: String): Flow<List<ContentItem>> = emptyFlow()
-        override suspend fun searchCatalog(query: String, filters: com.example.model.HackerTubeFilterState): Pair<List<ContentItem>, Boolean> = emptyList<ContentItem>() to false
+        override suspend fun searchCatalog(query: String, filters: HackerTubeFilterState): Pair<List<ContentItem>, Boolean> = emptyList<ContentItem>() to false
         override suspend fun getVideosForTopic(topicId: String): List<ContentItem> = emptyList()
         override suspend fun getVideosForArea(areaName: String): List<ContentItem> = emptyList()
+        override suspend fun getVideosForTopicPaged(topicId: String, limit: Int, offset: Int): List<ContentItem> = emptyList()
+        override suspend fun getVideosForAreaPaged(areaName: String, limit: Int, offset: Int): List<ContentItem> = emptyList()
+        override suspend fun fetchFeedPage(
+            limit: Int,
+            offset: Int,
+            seed: Int?,
+            likedIds: List<String>,
+            watchedIds: List<String>,
+            dismissedIds: List<String>,
+        ): Result<HackerTubeFeedPage> = Result.success(HackerTubeFeedPage(emptyList()))
         override suspend fun fetchLiveList(
             catId: String?,
             areaId: String?,
-            filters: com.example.model.HackerTubeFilterState,
+            filters: HackerTubeFilterState,
             limit: Int,
             offset: Int,
-        ): Result<List<ContentItem>> = Result.success(emptyList())
-        override suspend fun fetchCuratedPlaylists(): Result<List<com.example.model.HackerTubePlaylistSummary>> = Result.success(emptyList())
-        override suspend fun fetchPlaylistDetail(slug: String): Result<com.example.model.HackerTubePlaylistDetail> = Result.failure(UnsupportedOperationException())
-        override suspend fun fetchSiteStats(): Result<com.example.model.HackerTubeStats> = Result.failure(UnsupportedOperationException())
+        ): Result<HackerTubeFeedPage> = Result.success(HackerTubeFeedPage(emptyList()))
+        override suspend fun fetchCuratedPlaylists(): Result<List<HackerTubePlaylistSummary>> = Result.success(emptyList())
+        override suspend fun fetchPlaylistDetail(slug: String): Result<HackerTubePlaylistDetail> = Result.failure(UnsupportedOperationException())
+        override suspend fun getCuratedPlaylistDetail(slug: String, refreshFromApi: Boolean): Result<HackerTubePlaylistDetail> = Result.failure(UnsupportedOperationException())
+        override suspend fun fetchSiteStats(): Result<HackerTubeStats> = Result.failure(UnsupportedOperationException())
         override suspend fun refreshVideoDetail(item: ContentItem) {}
         override suspend fun getItemById(id: String): ContentItem? = itemsById[id]
         override suspend fun saveItem(item: ContentItem) { itemsById[item.id] = item }
@@ -492,9 +608,11 @@ class CurioPlayerIntegrationTest {
         override suspend fun addDirectStream(url: String, customTitle: String?, customCreator: String?, category: String): Result<ContentItem> = Result.failure(UnsupportedOperationException())
         override suspend fun addLocalVideo(uriString: String, displayName: String, mimeType: String?, sizeBytes: Long?): ContentItem = throw UnsupportedOperationException()
         override suspend fun captureSharedText(sharedText: String): Result<ContentItem> = Result.failure(UnsupportedOperationException())
+        override suspend fun ensureBundledAssetsSeeded() {}
         override suspend fun ensureBuiltInSourcesInitialized(): FeedSource = throw UnsupportedOperationException()
         override suspend fun syncBuiltInHackerTube(forceRefresh: Boolean): BuiltInSyncOutcome = BuiltInSyncOutcome.UpToDate
         override suspend fun importOfficialDataset(forceRefresh: Boolean): BuiltInSyncOutcome = BuiltInSyncOutcome.UpToDate
+        override suspend fun checkCatalogUpdatesAndSync(forceDownload: Boolean): BuiltInSyncOutcome = BuiltInSyncOutcome.UpToDate
         override suspend fun updateBuiltInHackerTubeUrl(url: String): Result<FeedSource> = Result.failure(UnsupportedOperationException())
         override suspend fun setFeedEnabled(feedId: String, enabled: Boolean) {}
         override suspend fun addFeedSource(name: String, feedUrl: String, sourceType: ContentSourceType, category: String): Result<FeedSource> = Result.failure(UnsupportedOperationException())
@@ -513,6 +631,7 @@ class CurioPlayerIntegrationTest {
         override suspend fun setHideShortForm(enabled: Boolean) {}
         override suspend fun setGesturesEnabled(enabled: Boolean) {}
         override suspend fun setDefaultSessionMinutes(minutes: Int) {}
+        override suspend fun setPreferVideoFrames(enabled: Boolean) {}
     }
 
     private class FakeNewPlayer(override val repository: MediaRepository) : NewPlayer {

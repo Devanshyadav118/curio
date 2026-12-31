@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.room.Room
 import com.example.BuildConfig
 import com.example.MainActivity
+import com.example.data.auth.YouTubeAccountManager
 import com.example.data.download.AdaptiveDownloadBridge
 import com.example.data.download.AdaptiveDownloadScheduler
 import com.example.data.download.Media3AdaptiveDownloadScheduler
@@ -73,6 +74,7 @@ object CurioHiltModule {
                 AppDatabase.MIGRATION_2_3,
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
+                AppDatabase.MIGRATION_5_6,
             )
             .build()
 
@@ -158,9 +160,16 @@ object CurioHiltModule {
 
     @Provides
     @Singleton
+    fun provideYouTubeAccountManager(
+        @ApplicationContext context: Context,
+    ): YouTubeAccountManager = YouTubeAccountManager.create(context)
+
+    @Provides
+    @Singleton
     fun provideVideoStreamExtractor(
         okHttpClient: OkHttpClient,
         contentDao: ContentDao,
+        youTubeAccountManager: YouTubeAccountManager,
     ): VideoStreamExtractor =
         NewPipeVideoStreamExtractor(
             okHttpClient = okHttpClient,
@@ -176,6 +185,9 @@ object CurioHiltModule {
                     isLongForm = isLong,
                 )
             },
+            authContextProvider = youTubeAccountManager::currentAuthContext,
+            onAuthValidated = youTubeAccountManager::markSessionValidated,
+            onAuthRejected = { reason -> youTubeAccountManager.markSessionNeedsReauth(reason) },
         )
 
     @Provides
@@ -221,10 +233,15 @@ object CurioHiltModule {
     fun provideCurioMediaRepository(
         curioRepository: CurioRepository,
         videoStreamExtractor: VideoStreamExtractor,
+        youTubeAccountManager: YouTubeAccountManager,
     ): CurioMediaRepository = CurioMediaRepository(
         curioRepository = curioRepository,
         videoStreamExtractor = videoStreamExtractor,
-    )
+    ).also { mediaRepo ->
+        youTubeAccountManager.setOnSessionChangedListener {
+            mediaRepo.invalidateAll()
+        }
+    }
 
     @Provides
     @Singleton
@@ -232,10 +249,12 @@ object CurioHiltModule {
         @ApplicationContext context: Context,
         curioRepository: CurioRepository,
         curioMediaRepository: CurioMediaRepository,
+        youTubeAccountManager: YouTubeAccountManager,
     ): CurioPlayerCoordinator = CurioPlayerCoordinator(
         appContext = context,
         curioRepository = curioRepository,
         curioMediaRepository = curioMediaRepository,
+        isSignedInProvider = { youTubeAccountManager.state.value.isSignedIn },
     )
 
     @OptIn(UnstableApi::class)

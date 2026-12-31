@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,14 +10,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -43,6 +50,7 @@ fun HackerTubeFilterSheet(
     onFiltersChange: (HackerTubeFilterState) -> Unit,
     onDismiss: () -> Unit,
     showSort: Boolean = true,
+    isSearchContext: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -80,7 +88,11 @@ fun HackerTubeFilterSheet(
             if (showSort) {
                 FilterGroupSection(
                     title = stringResource(R.string.filters_sort_by),
-                    options = HackerTubeFilterState.SORT_OPTIONS,
+                    options = if (isSearchContext) {
+                        HackerTubeFilterState.SEARCH_SORT_OPTIONS
+                    } else {
+                        HackerTubeFilterState.SORT_OPTIONS
+                    },
                     selectedValue = filters.sort,
                     onSelect = { v -> onFiltersChange(filters.copy(sort = if (filters.sort == v) "" else v)) },
                 )
@@ -159,6 +171,108 @@ fun HackerTubeFilterSheet(
             }
         }
     }
+}
+
+/**
+ * Horizontal row of removable active filter chips shown on Home, Area/Category lists, and Search.
+ */
+@Composable
+fun ActiveFilterChipsRow(
+    filters: HackerTubeFilterState,
+    onFiltersChange: (HackerTubeFilterState) -> Unit,
+    isSearchContext: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (!filters.hasActiveFilters) return
+    val sortOpts = if (isSearchContext) {
+        HackerTubeFilterState.SEARCH_SORT_OPTIONS
+    } else {
+        HackerTubeFilterState.SORT_OPTIONS
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (filters.sort.isNotBlank()) {
+            val label = sortOpts.firstOrNull { it.first == filters.sort }?.second ?: filters.sort
+            RemovableFilterChip(
+                label = label,
+                onRemove = { onFiltersChange(filters.copy(sort = "")) },
+            )
+        }
+        if (filters.duration.isNotBlank()) {
+            val label = HackerTubeFilterState.DURATION_OPTIONS.firstOrNull { it.first == filters.duration }?.second
+                ?: filters.duration
+            RemovableFilterChip(
+                label = label,
+                onRemove = { onFiltersChange(filters.copy(duration = "")) },
+            )
+        }
+        if (filters.date.isNotBlank()) {
+            val label = HackerTubeFilterState.DATE_OPTIONS.firstOrNull { it.first == filters.date }?.second
+                ?: filters.date
+            RemovableFilterChip(
+                label = label,
+                onRemove = { onFiltersChange(filters.copy(date = "")) },
+            )
+        }
+        if (filters.type.isNotBlank()) {
+            val label = HackerTubeFilterState.TYPE_OPTIONS.firstOrNull { it.first == filters.type }?.second
+                ?: filters.type
+            RemovableFilterChip(
+                label = label,
+                onRemove = { onFiltersChange(filters.copy(type = "")) },
+            )
+        }
+        if (filters.gemsOnly) {
+            RemovableFilterChip(
+                label = stringResource(R.string.filters_hidden_gems),
+                onRemove = { onFiltersChange(filters.copy(gemsOnly = false)) },
+            )
+        }
+        if (filters.evergreenOnly) {
+            RemovableFilterChip(
+                label = stringResource(R.string.filters_evergreen),
+                onRemove = { onFiltersChange(filters.copy(evergreenOnly = false)) },
+            )
+        }
+        TextButton(
+            onClick = { onFiltersChange(HackerTubeFilterState()) },
+            modifier = Modifier.testTag("active_filters_clear_all"),
+        ) {
+            Text(stringResource(R.string.action_clear_filters))
+        }
+    }
+}
+
+@Composable
+private fun RemovableFilterChip(
+    label: String,
+    onRemove: () -> Unit,
+) {
+    InputChip(
+        selected = true,
+        onClick = onRemove,
+        label = { Text(label) },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.action_remove),
+                modifier = Modifier.size(16.dp),
+            )
+        },
+        colors = InputChipDefaults.inputChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+        border = null,
+        shape = RoundedCornerShape(8.dp),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

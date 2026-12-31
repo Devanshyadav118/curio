@@ -79,10 +79,15 @@ fun VideoFeedRow(
     onToggleFavorite: ((ContentItem) -> Unit)? = null,
     onDismiss: ((ContentItem) -> Unit)? = null,
     isFeatured: Boolean = false,
+    preferVideoFrames: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var playlistMenuExpanded by remember { mutableStateOf(false) }
+    val preferredThumb = item.effectiveThumbnailUrl(preferVideoFrames)
+    var activeThumbUrl by remember(item.id, preferredThumb, item.thumbnailUrl) {
+        mutableStateOf(preferredThumb)
+    }
 
     Column(
         modifier = modifier
@@ -100,11 +105,17 @@ fun VideoFeedRow(
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.thumbnailUrl.isNullOrBlank()) {
+            if (!activeThumbUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.thumbnailUrl,
+                    model = activeThumbUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
+                    onError = {
+                        val fallback = item.thumbnailUrl
+                        if (!fallback.isNullOrBlank() && activeThumbUrl != fallback) {
+                            activeThumbUrl = fallback
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -113,22 +124,6 @@ fun VideoFeedRow(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.size(36.dp),
-                )
-            }
-
-            // Source label top-left (subtle)
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = Color.Black.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp),
-            ) {
-                Text(
-                    text = item.sourceType.displayLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
 
@@ -226,6 +221,34 @@ fun VideoFeedRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+                item.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    ) {
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = { onToggleWatchLater(item) },
+                modifier = Modifier.testTag("watch_later_${item.id}"),
+            ) {
+                Icon(
+                    imageVector = if (item.inWatchLater) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = stringResource(R.string.action_watch_later),
+                    tint = if (item.inWatchLater) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
@@ -375,8 +398,14 @@ fun VideoFeedRow(
 fun CarouselVideoCard(
     item: ContentItem,
     onOpen: (ContentItem) -> Unit,
+    preferVideoFrames: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val preferredThumb = item.effectiveThumbnailUrl(preferVideoFrames)
+    var activeThumbUrl by remember(item.id, preferredThumb, item.thumbnailUrl) {
+        mutableStateOf(preferredThumb)
+    }
+
     Column(
         modifier = modifier
             .width(210.dp)
@@ -391,11 +420,17 @@ fun CarouselVideoCard(
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.thumbnailUrl.isNullOrBlank()) {
+            if (!activeThumbUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.thumbnailUrl,
+                    model = activeThumbUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
+                    onError = {
+                        val fallback = item.thumbnailUrl
+                        if (!fallback.isNullOrBlank() && activeThumbUrl != fallback) {
+                            activeThumbUrl = fallback
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {

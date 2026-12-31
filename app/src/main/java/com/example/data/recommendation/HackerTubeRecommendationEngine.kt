@@ -114,6 +114,17 @@ object HackerTubeRecommendationEngine {
                     .thenByDescending { it.recommendationScore ?: 0.0 },
             )
 
+    fun filterHiddenGems(
+        items: List<ContentItem>,
+        topicFilter: String? = null,
+    ): List<ContentItem> =
+        items
+            .filter { !it.isDismissed && (it.viewCount != null && it.viewCount < 100_000L) && matchesTopic(it, topicFilter) }
+            .sortedWith(
+                compareByDescending<ContentItem> { it.recommendationScore ?: 0.0 }
+                    .thenByDescending { it.mentionCount ?: 0 },
+            )
+
     /**
      * Applies HackerTube-compatible filter & sort criteria strictly against real known fields.
      * Items missing a required timestamp/duration/viewCount are excluded only when that filter is active.
@@ -135,6 +146,9 @@ object HackerTubeRecommendationEngine {
                 "2000s" -> publishYear(item) in 2000..2009
                 else -> true
             }
+            val matchesType = filters.type.isBlank() ||
+                item.contentTypeLabel.equals(filters.type, ignoreCase = true) ||
+                item.contentType.storageKey.equals(filters.type, ignoreCase = true)
             val matchesDuration = when (filters.duration) {
                 "" -> true
                 "short" -> item.durationMs != null && item.durationMs < 4 * 60_000L
@@ -144,7 +158,8 @@ object HackerTubeRecommendationEngine {
                 else -> true
             }
             val matchesGems = !filters.gemsOnly || (item.viewCount != null && item.viewCount < 100_000L)
-            matchesDate && matchesDuration && matchesGems
+            val matchesEvergreen = !filters.evergreenOnly || item.shelfLife.equals("evergreen", ignoreCase = true)
+            matchesDate && matchesType && matchesDuration && matchesGems && matchesEvergreen
         }
 
         return when (filters.sort) {
@@ -159,6 +174,13 @@ object HackerTubeRecommendationEngine {
                     .thenBy { it.publishedAtEpochMs ?: Long.MAX_VALUE },
             )
             "views" -> filtered.sortedByDescending { it.viewCount ?: -1L }
+            "liked" -> filtered.sortedWith(
+                compareByDescending<ContentItem> { item ->
+                    val views = item.viewCount?.takeIf { it > 0L } ?: return@compareByDescending -1.0
+                    val likes = item.likesCount?.toDouble() ?: return@compareByDescending -1.0
+                    likes / views.toDouble()
+                }.thenByDescending { it.likesCount ?: -1L },
+            )
             "hn" -> filtered.sortedWith(
                 compareByDescending<ContentItem> { it.mentionCount ?: 0 }
                     .thenByDescending { it.recommendationScore ?: 0.0 },
@@ -201,7 +223,9 @@ object HackerTubeRecommendationEngine {
         if (topicFilter.isNullOrBlank() ||
             topicFilter.equals(CurioCategories.FOR_YOU, true) ||
             topicFilter.equals(CurioCategories.RECENT, true) ||
-            topicFilter.equals(CurioCategories.LONGS, true)
+            topicFilter.equals(CurioCategories.LONGS, true) ||
+            topicFilter.equals(CurioCategories.HIDDEN_GEMS, true) ||
+            topicFilter.equals(CurioCategories.ALL_VIDEOS, true)
         ) {
             return true
         }

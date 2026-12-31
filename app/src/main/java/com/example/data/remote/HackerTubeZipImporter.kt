@@ -47,6 +47,7 @@ class HackerTubeZipImporter(
     data class ImportResult(
         val notModified: Boolean,
         val videosImported: Int,
+        val newlyAddedVideos: Int = 0,
         val mentionsImported: Int,
         val topicsImported: Int,
         val relatedImported: Int,
@@ -58,6 +59,7 @@ class HackerTubeZipImporter(
         zipUrl: String,
         sourceId: String = BuiltInSources.HACKERTUBE_SOURCE_ID,
         forceRefresh: Boolean = false,
+        manifest: com.example.model.HackerTubeExportManifest? = null,
     ): Result<ImportResult> = withContext(Dispatchers.IO) {
         val existingState = hackerTubeDao.getImportState(sourceId)
         val cacheZip = File(context.cacheDir, "hackertube-data.zip")
@@ -185,6 +187,7 @@ class HackerTubeZipImporter(
                 sourceId = sourceId,
                 etag = newEtag,
                 lastModified = newLastModified,
+                manifest = manifest,
             )
             Result.success(parsed)
         } catch (e: Exception) {
@@ -216,12 +219,15 @@ class HackerTubeZipImporter(
         sourceId: String = BuiltInSources.HACKERTUBE_SOURCE_ID,
         etag: String? = null,
         lastModified: String? = null,
+        manifest: com.example.model.HackerTubeExportManifest? = null,
     ): ImportResult = withContext(Dispatchers.IO) {
         var topicsCount = 0
         var videosCount = 0
+        var newlyAddedCount = 0
         var mentionsCount = 0
         var relatedCount = 0
 
+        val existingIds = contentDao.getAllIds().toHashSet()
         val mentionCounts = HashMap<String, Int>()
         val latestMentionTs = HashMap<String, Long>()
         val now = System.currentTimeMillis()
@@ -292,8 +298,8 @@ class HackerTubeZipImporter(
                             val item = parsed.item
 
                             // Merge safely so user likes, watch later, dismissals, notes & progress survive updates
-                            val existing = contentDao.getById(item.id)
-                            if (existing == null) {
+                            if (existingIds.add(item.id)) {
+                                newlyAddedCount++
                                 newEntities.add(item.toEntity())
                             } else {
                                 contentDao.updateCatalogMetadata(
@@ -314,6 +320,16 @@ class HackerTubeZipImporter(
                                     topicsCsv = item.topicsCsv,
                                     areaName = item.areaName,
                                     isLongForm = item.isLongForm,
+                                    reason = item.reason,
+                                    contentTypeLabel = item.contentTypeLabel,
+                                    level = item.level,
+                                    shelfLife = item.shelfLife,
+                                    likesCount = item.likesCount,
+                                    recommendersCount = item.recommendersCount,
+                                    recMonths = item.recMonths,
+                                    firstRecYear = item.firstRecYear,
+                                    lastRecYear = item.lastRecYear,
+                                    quoteText = item.quoteText,
                                 )
                             }
 
@@ -490,11 +506,14 @@ class HackerTubeZipImporter(
             lastModified = lastModified,
             completedAt = System.currentTimeMillis(),
             error = null,
+            manifest = manifest,
+            newlyAddedVideos = newlyAddedCount,
         )
 
         ImportResult(
             notModified = false,
             videosImported = videosCount,
+            newlyAddedVideos = newlyAddedCount,
             mentionsImported = mentionsCount,
             topicsImported = topicsCount,
             relatedImported = relatedCount,
@@ -518,7 +537,10 @@ class HackerTubeZipImporter(
         lastModified: String? = null,
         completedAt: Long? = null,
         error: String? = null,
+        manifest: com.example.model.HackerTubeExportManifest? = null,
+        newlyAddedVideos: Int? = null,
     ) {
+        val prev = hackerTubeDao.getImportState(sourceId)
         hackerTubeDao.upsertImportState(
             DatasetImportStateEntity(
                 sourceId = sourceId,
@@ -536,6 +558,11 @@ class HackerTubeZipImporter(
                 lastCompletedAtEpochMs = completedAt,
                 lastError = error,
                 activeBackend = DatasetImportState.BACKEND_OFFICIAL_DATASET,
+                manifestGenerated = manifest?.generated ?: prev?.manifestGenerated,
+                manifestVideos = manifest?.videos ?: prev?.manifestVideos,
+                manifestMentions = manifest?.mentions ?: prev?.manifestMentions,
+                manifestZipBytes = manifest?.zipBytes ?: prev?.manifestZipBytes,
+                newlyAddedVideos = newlyAddedVideos ?: prev?.newlyAddedVideos ?: 0,
             ),
         )
     }

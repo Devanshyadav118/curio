@@ -15,19 +15,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,34 +44,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.auth.YouTubeSessionStatus
 import com.example.model.ContentItem
 import com.example.model.CurioCategories
-import com.example.model.DatasetImportState
 import com.example.model.HackerTubeFilterState
+import com.example.ui.components.ActiveFilterChipsRow
 import com.example.ui.components.ActiveSessionBar
 import com.example.ui.components.CurioWordmark
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorBanner
-import com.example.ui.components.Formatters
 import com.example.ui.components.HackerTubeFilterSheet
 import com.example.ui.components.VideoFeedRow
 import com.example.ui.viewmodel.CurioMainUiState
-import java.text.NumberFormat
-import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun HomeScreen(
@@ -88,22 +91,51 @@ fun HomeScreen(
     onOpenAddSheet: () -> Unit,
     onOpenDiscover: () -> Unit,
     onRetrySync: () -> Unit,
+    onRefreshHome: () -> Unit = onRetrySync,
     onOpenInbox: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenYouTubeAccount: () -> Unit = {},
     onOpenSessionSetup: () -> Unit,
     onTogglePauseSession: () -> Unit,
     onEndSession: () -> Unit,
     onHomeFiltersChange: (HackerTubeFilterState) -> Unit = {},
-    onImportFullDataset: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
-    val ranked = uiState.homeRankedItems
-    val visibleItems = ranked.take(uiState.homePageLimit)
-    val hasMore = ranked.size > visibleItems.size
+    val feedItems = uiState.homeRankedItems
     val inboxCount = uiState.inboxItems.size
-    val importState = uiState.importState
-    val isImporting = uiState.isSyncingBuiltIn || (importState?.isInProgress == true)
+    val isSearchActive = uiState.homeSearchQuery.trim().length >= 2
+    val preferVideoFrames = uiState.preferences.preferVideoFrames
+    val listState = rememberLazyListState()
+
+    val currentHasMore by rememberUpdatedState(uiState.homeHasMore)
+    val currentIsLoadingMore by rememberUpdatedState(uiState.isLoadingHomeMore)
+    val currentIsLoadingInitial by rememberUpdatedState(uiState.isLoadingHomeFilter)
+
+    LaunchedEffect(uiState.selectedCategory, uiState.homeFilters) {
+        if (listState.firstVisibleItemIndex > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to layout.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .collect { (lastVisible, total) ->
+                if (total > 0 &&
+                    lastVisible >= total - 6 &&
+                    currentHasMore &&
+                    !currentIsLoadingMore &&
+                    !currentIsLoadingInitial
+                ) {
+                    onLoadMore()
+                }
+            }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -114,7 +146,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
         ) {
-            // Top bar: Curio logo + Refresh + Session Timer + Add + Inbox + Settings
+            // Top bar: Curio logo + Refresh (new seed) + Session Timer + Add + Inbox + Settings
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -123,11 +155,11 @@ fun HomeScreen(
             ) {
                 CurioWordmark(modifier = Modifier.weight(1f))
                 IconButton(
-                    onClick = onRetrySync,
-                    enabled = !isImporting,
+                    onClick = onRefreshHome,
+                    enabled = !uiState.isLoadingHomeFilter,
                     modifier = Modifier.testTag("home_refresh_button"),
                 ) {
-                    if (isImporting) {
+                    if (uiState.isLoadingHomeFilter && feedItems.isNotEmpty()) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -183,11 +215,46 @@ fun HomeScreen(
                     }
                 }
                 IconButton(
+                    onClick = onOpenYouTubeAccount,
+                    modifier = Modifier.testTag("home_profile_button"),
+                ) {
+                    val ytStatus = uiState.youTubeAccount.status
+                    BadgedBox(
+                        badge = {
+                            when (ytStatus) {
+                                YouTubeSessionStatus.SIGNED_IN -> Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                )
+                                YouTubeSessionStatus.NEEDS_REAUTH,
+                                YouTubeSessionStatus.INVALID_COOKIES,
+                                -> Badge(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                )
+                                YouTubeSessionStatus.SIGNED_OUT -> Unit
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (ytStatus == YouTubeSessionStatus.SIGNED_IN) {
+                                Icons.Filled.AccountCircle
+                            } else {
+                                Icons.Outlined.AccountCircle
+                            },
+                            contentDescription = stringResource(R.string.action_youtube_account),
+                            tint = if (ytStatus == YouTubeSessionStatus.SIGNED_IN) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
+                        )
+                    }
+                }
+                IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("home_settings_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AccountCircle,
+                        imageVector = Icons.Outlined.Settings,
                         contentDescription = stringResource(R.string.action_settings),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
@@ -227,7 +294,7 @@ fun HomeScreen(
                     .testTag("home_search_input"),
             )
 
-            // Filter pill + dynamic active chip + For You | Recent | Longs | real categories
+            // Filter pill + For You | Recent | Longs | Hidden gems | All videos | real categories
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -297,6 +364,12 @@ fun HomeScreen(
                 }
             }
 
+            ActiveFilterChipsRow(
+                filters = uiState.homeFilters,
+                onFiltersChange = onHomeFiltersChange,
+                isSearchContext = isSearchActive,
+            )
+
             if (uiState.isLoadingHomeFilter) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -306,7 +379,7 @@ fun HomeScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             when {
-                uiState.isLoading || (isImporting && uiState.allItems.isEmpty()) -> {
+                uiState.isLoading || (uiState.isLoadingHomeFilter && feedItems.isEmpty()) -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -315,22 +388,14 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 32.dp),
                         ) {
-                            if (importState != null && importState.progressPercent > 0) {
-                                LinearProgressIndicator(
-                                    progress = { importState.progressPercent / 100f },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                CircularProgressIndicator()
-                            }
+                            CircularProgressIndicator()
                             Text(
                                 text = stringResource(R.string.home_syncing_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = importProgressSubtitle(importState),
+                                text = stringResource(R.string.home_syncing_body),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -340,84 +405,16 @@ fun HomeScreen(
 
                 else -> {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     ) {
-                        // Live background import progress bar while user already browses initial API items
-                        if (importState?.isInProgress == true && uiState.allItems.isNotEmpty()) {
-                            item(key = "home_import_progress") {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .padding(bottom = 12.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = importProgressSubtitle(importState),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                        LinearProgressIndicator(
-                                            progress = { (importState.progressPercent / 100f).coerceIn(0.05f, 1f) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (uiState.allItems.isNotEmpty() &&
-                            !isImporting &&
-                            uiState.siteStats != null &&
-                            uiState.allItems.size < (uiState.siteStats.videos * 0.8).toInt()
-                        ) {
-                            item(key = "home_partial_catalog_banner") {
-                                val fmtTotal = NumberFormat.getNumberInstance(Locale.US).format(uiState.siteStats.videos)
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .padding(bottom = 12.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.discover_partial_catalog_banner,
-                                                uiState.allItems.size,
-                                                fmtTotal,
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(
-                                            onClick = onImportFullDataset,
-                                            modifier = Modifier.testTag("home_load_full_catalog_button"),
-                                        ) {
-                                            Text(stringResource(R.string.discover_load_full_catalog))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Non-blocking error/retry banner when cached Room items are already visible
-                        val builtInError = uiState.builtInSyncError
-                        if (uiState.allItems.isNotEmpty() && !builtInError.isNullOrBlank()) {
+                        val feedError = uiState.homeFeedError ?: uiState.builtInSyncError
+                        if (feedItems.isNotEmpty() && !feedError.isNullOrBlank()) {
                             item(key = "home_sync_error_banner") {
                                 ErrorBanner(
-                                    message = builtInError,
-                                    onRetry = onRetrySync,
+                                    message = feedError,
+                                    onRetry = onRefreshHome,
                                     modifier = Modifier
                                         .padding(horizontal = 16.dp)
                                         .padding(bottom = 12.dp),
@@ -425,7 +422,6 @@ fun HomeScreen(
                             }
                         }
 
-                        // Active Session Bar shown only while a timed session is running
                         val activeSession = uiState.activeSession
                         if (activeSession != null) {
                             item(key = "session_banner") {
@@ -440,55 +436,54 @@ fun HomeScreen(
                             }
                         }
 
-                        if (uiState.allItems.isEmpty()) {
-                            item(key = "home_empty") {
-                                EmptyStateView(
-                                    title = if (!builtInError.isNullOrBlank()) {
-                                        stringResource(R.string.home_empty_error_title)
-                                    } else {
-                                        stringResource(R.string.home_empty_title)
-                                    },
-                                    body = builtInError ?: stringResource(R.string.home_empty_body),
-                                    icon = Icons.Rounded.VideoLibrary,
-                                    primaryActionLabel = stringResource(R.string.action_retry),
-                                    onPrimaryAction = onRetrySync,
-                                    primaryTestTag = "home_empty_retry_button",
-                                    secondaryActionLabel = stringResource(R.string.discover_manage_sources),
-                                    onSecondaryAction = onOpenDiscover,
-                                    secondaryTestTag = "home_empty_discover_button",
-                                )
-                            }
-                        } else if (visibleItems.isEmpty() && uiState.selectedCategory == CurioCategories.LONGS) {
-                            item(key = "home_longs_empty") {
-                                EmptyStateView(
-                                    title = stringResource(R.string.home_longs_empty_title),
-                                    body = stringResource(R.string.home_longs_empty_body),
-                                    icon = Icons.Rounded.Schedule,
-                                    primaryActionLabel = stringResource(R.string.action_refresh),
-                                    onPrimaryAction = onRetrySync,
-                                    secondaryActionLabel = stringResource(R.string.action_clear_search),
-                                    onSecondaryAction = { onCategorySelected(CurioCategories.FOR_YOU) },
-                                )
-                            }
-                        } else if (visibleItems.isEmpty()) {
-                            item(key = "home_filter_empty") {
-                                EmptyStateView(
-                                    title = stringResource(R.string.home_filter_empty_title),
-                                    body = stringResource(R.string.home_filter_empty_body),
-                                    icon = Icons.Rounded.Search,
-                                    primaryActionLabel = stringResource(R.string.action_clear_search),
-                                    onPrimaryAction = {
-                                        onSearchChange("")
-                                        onCategorySelected(CurioCategories.FOR_YOU)
-                                    },
-                                )
+                        if (feedItems.isEmpty()) {
+                            if (!feedError.isNullOrBlank() && uiState.selectedCategory == CurioCategories.FOR_YOU && !uiState.homeFilters.hasActiveFilters && !isSearchActive) {
+                                item(key = "home_empty") {
+                                    EmptyStateView(
+                                        title = stringResource(R.string.home_empty_error_title),
+                                        body = feedError,
+                                        icon = Icons.Rounded.VideoLibrary,
+                                        primaryActionLabel = stringResource(R.string.action_retry),
+                                        onPrimaryAction = onRefreshHome,
+                                        primaryTestTag = "home_empty_retry_button",
+                                        secondaryActionLabel = stringResource(R.string.discover_manage_sources),
+                                        onSecondaryAction = onOpenDiscover,
+                                        secondaryTestTag = "home_empty_discover_button",
+                                    )
+                                }
+                            } else if (uiState.selectedCategory == CurioCategories.LONGS) {
+                                item(key = "home_longs_empty") {
+                                    EmptyStateView(
+                                        title = stringResource(R.string.home_longs_empty_title),
+                                        body = stringResource(R.string.home_longs_empty_body),
+                                        icon = Icons.Rounded.Schedule,
+                                        primaryActionLabel = stringResource(R.string.action_refresh),
+                                        onPrimaryAction = onRefreshHome,
+                                        secondaryActionLabel = stringResource(R.string.action_clear_search),
+                                        onSecondaryAction = { onCategorySelected(CurioCategories.FOR_YOU) },
+                                    )
+                                }
+                            } else {
+                                item(key = "home_filter_empty") {
+                                    EmptyStateView(
+                                        title = stringResource(R.string.home_filter_empty_title),
+                                        body = stringResource(R.string.home_filter_empty_body),
+                                        icon = Icons.Rounded.Search,
+                                        primaryActionLabel = stringResource(R.string.action_clear_search),
+                                        onPrimaryAction = {
+                                            onSearchChange("")
+                                            onHomeFiltersChange(HackerTubeFilterState())
+                                            onCategorySelected(CurioCategories.FOR_YOU)
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             items(
-                                items = visibleItems,
+                                items = feedItems,
                                 key = { it.id },
                             ) { item ->
-                                val isFeatured = item.id == visibleItems.first().id && uiState.homeSearchQuery.isBlank()
+                                val isFeatured = item.id == feedItems.first().id && uiState.homeSearchQuery.isBlank()
                                 VideoFeedRow(
                                     item = item,
                                     playlists = uiState.playlists,
@@ -502,6 +497,7 @@ fun HomeScreen(
                                     onAddToPlaylist = onAddToPlaylist,
                                     onDelete = onDeleteItem,
                                     isFeatured = isFeatured,
+                                    preferVideoFrames = preferVideoFrames,
                                 )
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -510,7 +506,18 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(12.dp))
                             }
 
-                            if (hasMore) {
+                            if (uiState.isLoadingHomeMore) {
+                                item(key = "home_loading_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                    }
+                                }
+                            } else if (uiState.homeHasMore) {
                                 item(key = "load_more") {
                                     Box(
                                         modifier = Modifier
@@ -524,7 +531,7 @@ fun HomeScreen(
                                                 .fillMaxWidth()
                                                 .testTag("home_load_more_button"),
                                         ) {
-                                            Text("${stringResource(R.string.action_load_more)} (${ranked.size - visibleItems.size} remaining)")
+                                            Text(stringResource(R.string.action_load_more))
                                         }
                                     }
                                 }
@@ -542,27 +549,7 @@ fun HomeScreen(
             onFiltersChange = onHomeFiltersChange,
             onDismiss = { showFilterSheet = false },
             showSort = true,
+            isSearchContext = isSearchActive,
         )
-    }
-}
-
-@Composable
-private fun importProgressSubtitle(state: DatasetImportState?): String {
-    if (state == null) return stringResource(R.string.home_syncing_body)
-    return when (state.status) {
-        DatasetImportState.STATUS_DOWNLOADING -> {
-            val sizeText = Formatters.formatBytes(state.bytesDownloaded)
-            val totalText = Formatters.formatBytes(state.totalBytes)
-            val summary = if (sizeText != null && totalText != null) "$sizeText / $totalText" else "${state.progressPercent}%"
-            stringResource(R.string.home_importing_downloading, summary)
-        }
-        DatasetImportState.STATUS_IMPORTING -> stringResource(
-            R.string.home_importing_phase,
-            state.phase ?: "catalogue",
-            state.videosImported,
-            state.topicsImported,
-            state.mentionsImported,
-        )
-        else -> stringResource(R.string.home_syncing_body)
     }
 }

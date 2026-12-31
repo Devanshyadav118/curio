@@ -1,5 +1,5 @@
 {
-  "name": "Kestrel",
+  "name": "Curio",
   "description": "Feed your curiosity. An open-source, intentional media discovery and consumption Android app with Media3 playback, Room, DataStore, RSS/HackerTube discovery, and Share Intent Inbox.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

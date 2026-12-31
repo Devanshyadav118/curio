@@ -37,7 +37,7 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Kestrel"
+rootProject.name = "Curio"
 
 include(":app")
 include(":new-player")

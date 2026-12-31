@@ -10,6 +10,7 @@ data class HackerTubeTopic(
     val areaName: String,
     val description: String? = null,
     val videoCount: Int = 0,
+    val areaCount: Int = 0,
 )
 
 data class HackerTubeMention(
@@ -57,6 +58,14 @@ data class HackerTubeStats(
     val lastYear: String? = null,
     val areas: Int = 0,
     val categories: Int = 0,
+)
+
+data class HackerTubeExportManifest(
+    val name: String,
+    val generated: String,
+    val videos: Int,
+    val mentions: Int,
+    val zipBytes: Long?,
 )
 
 /**
@@ -123,6 +132,10 @@ data class HackerTubeFilterState(
             "liked" to "Like ratio",
             "hn" to "Most recommended",
         )
+        val SEARCH_SORT_OPTIONS = listOf(
+            "" to "Relevance",
+            "hn" to "Most recommended",
+        )
     }
 }
 
@@ -159,6 +172,11 @@ data class DatasetImportState(
     val lastCompletedAtEpochMs: Long? = null,
     val lastError: String? = null,
     val activeBackend: String? = null,
+    val manifestGenerated: String? = null,
+    val manifestVideos: Int? = null,
+    val manifestMentions: Int? = null,
+    val manifestZipBytes: Long? = null,
+    val newlyAddedVideos: Int = 0,
 ) {
     val isInProgress: Boolean
         get() = status == STATUS_DOWNLOADING || status == STATUS_IMPORTING

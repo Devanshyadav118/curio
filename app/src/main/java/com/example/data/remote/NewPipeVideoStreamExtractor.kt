@@ -1,9 +1,13 @@
 package com.example.data.remote
 
+import com.example.data.auth.YouTubeAuthRequestContext
+import com.example.data.auth.YouTubeCookieParser
 import com.example.model.ExtractedChapter
 import com.example.model.ExtractedStream
 import com.example.model.ExtractedSubtitle
 import com.example.model.ExtractedVideoMetadata
+import com.example.model.PlaybackErrorCategory
+import com.example.model.PlaybackErrorClassifier
 import com.example.model.ResolvedStreamBundle
 import com.example.model.StreamBundle
 import com.example.model.StreamResolution
@@ -15,6 +19,7 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
 import org.schabi.newpipe.extractor.exceptions.PaidContentException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
@@ -23,27 +28,38 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
 
 /**
- * On-demand YouTube stream resolver backed by TeamNewPipe NewPipeExtractor (GPL-3.0-or-later).
- *
- * - Resolves streams ONLY when a user selects a video (never during catalogue import/sync).
- * - Preserves DASH MPD, HLS, separate adaptive video-only/audio-only pairs, muxed MP4 fallback,
- *   subtitle tracks, and chapter segments for NewPlayer's MediaRepository.
- * - Maps private, deleted, geo-restricted, age-restricted, and paid videos honestly without
- *   attempting any circumvention.
+ * On-demand YouTube stream resolver backed by TeamNewPipe NewPipeExtractor v0.27.2 (GPL-3.0-or-later),
+ * wired with PipePipe-style scoped cookie / `SAPISIDHASH` header injection and an authenticated
+ * InnerTube player fallback for restricted / login-gated streams.
  */
 class NewPipeVideoStreamExtractor(
     private val okHttpClient: OkHttpClient,
     private val onMetadataExtracted: (suspend (ExtractedVideoMetadata) -> Unit)? = null,
+    private val authContextProvider: () -> YouTubeAuthRequestContext? = { null },
+    private val onAuthValidated: () -> Unit = {},
+    private val onAuthRejected: (String) -> Unit = {},
 ) : VideoStreamExtractor {
 
     @Volatile
     private var initialized = false
 
+    private val authPlayerPatch = AuthenticatedYouTubePlayerPatch(
+        baseClient = okHttpClient,
+        onAuthValidated = onAuthValidated,
+        onAuthRejected = onAuthRejected,
+    )
+
     private fun ensureInitialized() {
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    NewPipe.init(OkHttpNewPipeDownloader(okHttpClient))
+                    NewPipe.init(
+                        OkHttpNewPipeDownloader(
+                            baseClient = okHttpClient,
+                            authContextProvider = authContextProvider,
+                            onAuthRejected = onAuthRejected,
+                        ),
+                    )
                     initialized = true
                 }
             }
@@ -55,12 +71,16 @@ class NewPipeVideoStreamExtractor(
 
     override suspend fun extractStreamBundle(canonicalUrl: String): ResolvedStreamBundle =
         withContext(Dispatchers.IO) {
-            if (!supports(canonicalUrl)) {
+            val videoId = RssFeedSource.extractYouTubeVideoId(canonicalUrl)
+            if (videoId == null) {
                 return@withContext ResolvedStreamBundle.ExternalOnly(
                     canonicalUrl = canonicalUrl,
                     reason = "This URL is not supported by the built-in stream extractor.",
+                    category = PlaybackErrorCategory.UNAVAILABLE_DELETED,
                 )
             }
+            val authContext = authContextProvider()
+            val isSignedIn = authContext != null
             try {
                 ensureInitialized()
                 val info = StreamInfo.getInfo(ServiceList.YouTube, canonicalUrl)
@@ -199,33 +219,134 @@ class NewPipeVideoStreamExtractor(
                 )
 
                 if (!bundle.hasAnyPlayableSource) {
+                    if (authContext != null) {
+                        val patched = authPlayerPatch.fetchAuthenticatedBundle(videoId, canonicalUrl, authContext)
+                        if (patched is ResolvedStreamBundle.Success) return@withContext patched
+                    }
                     return@withContext ResolvedStreamBundle.Unavailable(
-                        "No playable video stream was returned for this item.",
+                        reason = "No playable video stream was returned for this item.",
+                        category = PlaybackErrorCategory.STREAM_EXTRACTION,
                     )
                 }
 
+                if (authContext != null) onAuthValidated()
                 ResolvedStreamBundle.Success(bundle)
-            } catch (_: AgeRestrictedContentException) {
-                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is age-restricted on YouTube.")
-            } catch (_: GeographicRestrictionException) {
-                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is geographically restricted.")
-            } catch (_: PrivateContentException) {
-                ResolvedStreamBundle.Restricted(canonicalUrl, "This video is private or requires sign-in.")
-            } catch (_: PaidContentException) {
-                ResolvedStreamBundle.Restricted(canonicalUrl, "This video requires paid access on YouTube.")
-            } catch (e: ContentNotAvailableException) {
-                ResolvedStreamBundle.Restricted(
-                    canonicalUrl,
-                    e.message?.takeIf { it.isNotBlank() } ?: "This video is unavailable or deleted.",
+            } catch (e: AgeRestrictedContentException) {
+                tryAuthenticatedPatchOrFail(
+                    videoId = videoId,
+                    canonicalUrl = canonicalUrl,
+                    authContext = authContext,
+                    fallback = ResolvedStreamBundle.Restricted(
+                        canonicalUrl = canonicalUrl,
+                        reason = "This video is age-restricted on YouTube. Sign in to a verified YouTube account to watch.",
+                        category = PlaybackErrorCategory.AUTH_SESSION,
+                        technicalDetails = safeExceptionSummary(e),
+                    ),
                 )
-            } catch (_: ReCaptchaException) {
-                ResolvedStreamBundle.Unavailable("YouTube temporarily requested verification. Try again later or open externally.")
+            } catch (e: GeographicRestrictionException) {
+                ResolvedStreamBundle.Restricted(
+                    canonicalUrl = canonicalUrl,
+                    reason = "This video is geographically restricted in your region.",
+                    category = PlaybackErrorCategory.REGION_RESTRICTED,
+                    technicalDetails = safeExceptionSummary(e),
+                )
+            } catch (e: PrivateContentException) {
+                tryAuthenticatedPatchOrFail(
+                    videoId = videoId,
+                    canonicalUrl = canonicalUrl,
+                    authContext = authContext,
+                    fallback = ResolvedStreamBundle.Restricted(
+                        canonicalUrl = canonicalUrl,
+                        reason = e.message?.takeIf { it.isNotBlank() }?.let(YouTubeCookieParser::redactSensitiveText)
+                            ?: "This video is private or requires YouTube sign-in.",
+                        category = PlaybackErrorClassifier.classifyThrowable(e, isSignedIn = isSignedIn).first,
+                        technicalDetails = safeExceptionSummary(e),
+                    ),
+                )
+            } catch (e: PaidContentException) {
+                tryAuthenticatedPatchOrFail(
+                    videoId = videoId,
+                    canonicalUrl = canonicalUrl,
+                    authContext = authContext,
+                    fallback = ResolvedStreamBundle.Restricted(
+                        canonicalUrl = canonicalUrl,
+                        reason = "This video requires channel membership or paid access on YouTube.",
+                        category = PlaybackErrorCategory.AUTH_SESSION,
+                        technicalDetails = safeExceptionSummary(e),
+                    ),
+                )
+            } catch (e: ContentNotAvailableException) {
+                val msg = e.message?.takeIf { it.isNotBlank() }
+                val (cat, friendly) = PlaybackErrorClassifier.classifyThrowable(
+                    throwable = e,
+                    fallbackMessage = msg,
+                    isSignedIn = isSignedIn,
+                )
+                if (authContext != null &&
+                    (cat == PlaybackErrorCategory.AUTH_SESSION || cat == PlaybackErrorCategory.BOT_VERIFICATION)
+                ) {
+                    return@withContext authPlayerPatch.fetchAuthenticatedBundle(videoId, canonicalUrl, authContext)
+                }
+                ResolvedStreamBundle.Restricted(
+                    canonicalUrl = canonicalUrl,
+                    reason = friendly,
+                    category = cat,
+                    technicalDetails = safeExceptionSummary(e),
+                )
+            } catch (e: ReCaptchaException) {
+                tryAuthenticatedPatchOrFail(
+                    videoId = videoId,
+                    canonicalUrl = canonicalUrl,
+                    authContext = authContext,
+                    fallback = ResolvedStreamBundle.Unavailable(
+                        reason = "YouTube requested bot verification or CAPTCHA. Sign in, retry, or open externally.",
+                        category = PlaybackErrorCategory.BOT_VERIFICATION,
+                        technicalDetails = safeExceptionSummary(e),
+                    ),
+                )
             } catch (e: IOException) {
-                ResolvedStreamBundle.Unavailable(e.localizedMessage ?: "Network error while resolving video stream.")
+                val (cat, friendly) = PlaybackErrorClassifier.classifyThrowable(e, isSignedIn = isSignedIn)
+                ResolvedStreamBundle.Unavailable(
+                    reason = friendly,
+                    category = cat,
+                    technicalDetails = safeExceptionSummary(e),
+                )
+            } catch (e: ExtractionException) {
+                val (cat, friendly) = PlaybackErrorClassifier.classifyThrowable(e, isSignedIn = isSignedIn)
+                if (authContext != null && cat == PlaybackErrorCategory.AUTH_SESSION) {
+                    return@withContext authPlayerPatch.fetchAuthenticatedBundle(videoId, canonicalUrl, authContext)
+                }
+                ResolvedStreamBundle.Unavailable(
+                    reason = friendly,
+                    category = if (cat == PlaybackErrorCategory.UNKNOWN) PlaybackErrorCategory.STREAM_EXTRACTION else cat,
+                    technicalDetails = safeExceptionSummary(e),
+                )
             } catch (e: Exception) {
-                ResolvedStreamBundle.Unavailable(e.localizedMessage ?: "Could not extract a playable stream.")
+                val (cat, friendly) = PlaybackErrorClassifier.classifyThrowable(e, isSignedIn = isSignedIn)
+                ResolvedStreamBundle.Unavailable(
+                    reason = friendly,
+                    category = cat,
+                    technicalDetails = safeExceptionSummary(e),
+                )
             }
         }
+
+    private fun tryAuthenticatedPatchOrFail(
+        videoId: String,
+        canonicalUrl: String,
+        authContext: YouTubeAuthRequestContext?,
+        fallback: ResolvedStreamBundle,
+    ): ResolvedStreamBundle {
+        if (authContext == null) return fallback
+        val patched = authPlayerPatch.fetchAuthenticatedBundle(videoId, canonicalUrl, authContext)
+        return if (patched is ResolvedStreamBundle.Success ||
+            (patched as? ResolvedStreamBundle.Restricted)?.category == PlaybackErrorCategory.AUTH_SESSION
+        ) {
+            patched
+        } else {
+            fallback
+        }
+    }
 
     override suspend fun extractStream(canonicalUrl: String): StreamResolution {
         return when (val result = extractStreamBundle(canonicalUrl)) {
@@ -256,6 +377,11 @@ class NewPipeVideoStreamExtractor(
     }
 
     companion object {
+        private fun safeExceptionSummary(e: Throwable): String =
+            YouTubeCookieParser.redactSensitiveText(
+                "${e::class.java.simpleName}: ${e.message?.take(220).orEmpty()}",
+            )
+
         internal fun extractExpiryEpochMs(url: String): Long? {
             val expireParam = url.toHttpUrlOrNull()?.queryParameter("expire") ?: return null
             val seconds = expireParam.toLongOrNull() ?: return null

@@ -24,6 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,8 +55,13 @@ fun CurioMiniPlayerBar(
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onClose: () -> Unit,
+    preferVideoFrames: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val preferredThumb = item.effectiveThumbnailUrl(preferVideoFrames)
+    var activeThumbUrl by remember(item.id, preferredThumb, item.thumbnailUrl) {
+        mutableStateOf(preferredThumb)
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -84,11 +93,17 @@ fun CurioMiniPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (!item.thumbnailUrl.isNullOrBlank()) {
+                if (!activeThumbUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = item.thumbnailUrl,
+                        model = activeThumbUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
+                        onError = {
+                            val fallback = item.thumbnailUrl
+                            if (!fallback.isNullOrBlank() && activeThumbUrl != fallback) {
+                                activeThumbUrl = fallback
+                            }
+                        },
                         modifier = Modifier
                             .size(width = 64.dp, height = 38.dp)
                             .clip(RoundedCornerShape(6.dp))
@@ -122,10 +137,15 @@ fun CurioMiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val activeError = playerState.playbackError?.takeUnless { it.isDismissed }
+                    val subtitleText = activeError?.let { "${it.title} • ${it.message}" }
+                        ?: playerState.errorMessage
+                        ?: item.creator
+                    val hasVisibleError = activeError != null || playerState.errorMessage != null
                     Text(
-                        text = playerState.errorMessage ?: item.creator,
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (playerState.errorMessage != null) {
+                        color = if (hasVisibleError) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
