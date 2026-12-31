@@ -23,5 +23,5 @@ What actually happened (include error text or logcat excerpt if available).
 ## Environment
 - Device / Android version:
 - Curio commit or version:
-- Source type involved (RSS / HackerTube dataset / Direct URL / Local / Shared link / NewPlayer composite build):
-- If using `-Pcurio.newplayer.dir`, pinned NewPlayer commit/tag:
+- Source type involved (HackerTube / RSS / Direct URL / Local / Shared link):
+- Video or feed URL, if safe to share:

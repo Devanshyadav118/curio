@@ -17,3 +17,15 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+# Signing and local secrets
+*.keystore
+*.jks
+key.properties
+.env.*
+!.env.example
+google-services.json
+
+# Local release output
+/release-assets/
+*.apk
+*.aab

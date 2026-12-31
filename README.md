@@ -1,104 +1,161 @@
+<div align="center">
+
 # Curio
 
-**Feed your curiosity.**
+### Feed your curiosity, not the algorithm.
 
-Curio is an independent, local-first, open-source Android application for intentional media discovery and consumption. It pairs a familiar YouTube/PipePipe-inspired video-feed layout with finite feeds, user-controlled sources, bounded Intentional Sessions, a Share Intent Inbox, on-demand stream resolution, and permitted progressive + adaptive HLS/DASH offline downloads.
+A native Android app for discovering worthwhile videos without falling into an endless feed.
 
-- **Official Repository:** [https://github.com/Devanshyadav118/curio](https://github.com/Devanshyadav118/curio)
-- **Suggested GitHub Topics:** `android`, `kotlin`, `jetpack-compose`, `material3`, `hilt`, `room`, `media3`, `rss`, `intentional-tech`, `digital-wellbeing`, `open-source`, `local-first`
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![GitHub release](https://img.shields.io/github/v/release/Devanshyadav118/curio?include_prereleases&label=preview)](https://github.com/Devanshyadav118/curio/releases)
 
-> **Status:** Active development. Curio now vendors **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** as the `:new-player` module for in-app playback. See **Device Testing & Known Alpha Caveats** below for features that still require on-device verification.
+[**Download the first public preview**](https://github.com/Devanshyadav118/curio/releases) ·
+[Report a bug](https://github.com/Devanshyadav118/curio/issues/new?template=bug_report.md) ·
+[Join the discussion](https://github.com/Devanshyadav118/curio/discussions)
 
----
+</div>
 
-## Core Principles
+> **Curio is in public alpha.** The first preview is usable, but playback and downloads still depend on upstream services and extraction libraries. Expect rough edges, and please report what breaks on your device.
 
-- **Less scrolling. More discovering. Better consumption.**
-- **Finite feeds:** Explicit **Load more** pagination instead of endless scrolling.
-- **No autoplay by default:** User-controlled setting inside Settings.
-- **Zero fabricated metrics:** Every count, duration, playback state, expiry timestamp, and free-storage readout comes strictly from real local data, device APIs, or parsed source feeds.
-- **On-demand stream resolution:** Canonical item identity is stored separately from ephemeral stream cache metadata so expiring URLs can be refreshed through their owning source adapter.
-- **Local-first & private:** No mandatory account, no backend service, no ads, and no analytics tracking.
+## Why Curio exists
 
-## Features Implemented
+I built Curio because I wanted to replace doomscrolling with something that did not leave me feeling like my time had simply been taken away.
 
-### 4 Primary Destinations (Adaptive `NavigationBar` / `NavigationRail` at `>= 600.dp`)
+Andrej Karpathy's [HackerTube](https://hackertube.org/) came close to what I was looking for: a video catalogue built from videos people on Hacker News had repeatedly recommended, rather than from an engagement-maximising recommendation feed. But I wanted that experience as a native Android app, with a library, downloads, sessions, and controls designed for a phone.
 
-1. **Home** — Original Curio wordmark, refresh control, search, **`For You`, `Recent`, `Longs`, and real topic chips**, local personalization (`Like` / `Not interested`), Intentional Session launcher and live countdown bar, automatic first-launch HackerTube sync (live API first with automatic `hackertube-data.zip` fallback), import progress banner, and finite feed with explicit **Load more**.
-2. **Discover** — Full-catalogue search (titles, channels, descriptions, `whyHnLikesIt`, topics, and HN mentions), **Areas & Topics taxonomy browser** (~150 topics / 16 areas from `taxonomy.json`), source filter chips, horizontal carousels, **Built-in HackerTube source card** (active backend, real imported counts, `Import full dataset`, refresh, optional mirror URL override), custom RSS/Atom & JSON/JSONL imports, and OkHttp stream header inspector.
-3. **Library** — **Liked**, Watch Later, Continue Watching, History, Playlists, **Share Intent Inbox** (`ACTION_SEND`), and All Saved.
-4. **Downloads** — WorkManager + OkHttp resumable downloads for permitted progressive HTTP media files and RSS enclosures, **plus Media3 `DownloadService` (`SimpleCache` + `HlsDownloader` / `DashDownloader`, `dataSync` foreground service)** for permitted adaptive HLS/DASH streams, alongside live device free-storage readout via `StatFs`.
+Curio is that attempt. It brings HackerTube discovery into Android and builds on existing open-source projects instead of pretending everything had to be reinvented. The goal is not to make you “productive” every minute. It is to make opening a video app feel more like following curiosity and less like surrendering attention.
 
-### Playback Architecture
+**Less scrolling. More discovering. Better consumption.**
 
-- **Genuine Upstream Player:** Vendored **`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`)** as `:new-player` (upstream `new-player/src/` untouched), providing embedded/fullscreen/audio/PiP Compose UI (`NewPlayerUI`), `NewPlayerService` background playback, media notifications, queue management, chapters, speed/quality selection, and gesture controls.
-- **Stream Extraction & Routing:** Active **`TeamNewPipe/NewPipeExtractor v0.27.2`** extracts a full `StreamBundle` (DASH MPD, HLS, separate video+audio pairs, muxed MP4 fallback, subtitles, chapters, and expiry timestamps). `CurioStreamRouting` selects local offline file -> DASH -> HLS -> merged video+audio (`MergingMediaSourceFactory`, subtitles on child `0` only) -> muxed MP4 fallback, routed through Curio's `OkHttpClient` and Media3 `CacheDataSource.Factory`.
-- **Single-Instance Mini-Player & Fault Recovery:** `NewPlayerImpl` is a Hilt `@Singleton` owned outside navigation. Collapsing to the mini-player (`CurioMiniPlayerBar`) unmounts `NewPlayerUI` (preventing orientation/system-bar overrides while browsing) while playback continues uninterrupted. `CurioMediaRepository` manages an expiry-aware cache directly (not wrapped in upstream `CachingRepository`), and `CurioPlayerCoordinator.handleStreamFault` retries fresh extraction before falling back to muxed MP4.
-- **Zero Parallel Media3 `PlayerView` UI:** `:app` does not depend on `media3-ui`; Media3 core/HLS/DASH/database modules back NewPlayer internals and offline `DownloadService` caching only.
+## What makes Curio different
 
-### Device Testing & Known Alpha Caveats
+- **Finite feeds** — new items load when you ask for them, not through endless scrolling.
+- **No autoplay by default** — finishing a video does not automatically start another one.
+- **Recommendations with context** — see topics, Hacker News mentions, related videos, and why Hacker News liked a video.
+- **Intentional Sessions** — choose a purpose and a time limit before you start watching.
+- **Sources you control** — use the built-in HackerTube catalogue, add RSS/Atom feeds, import supported datasets, or save links shared from other apps.
+- **Local-first by design** — no Curio account, no ads, and no analytics tracking. Your library, history, preferences, and personalisation signals stay on your device.
+- **Honest interface** — counts, durations, storage, and progress come from real local or source data rather than invented engagement metrics.
 
-Automated JVM/Robolectric tests verify stream routing, `MergingMediaSourceFactory`, `CurioMediaRepository`, tap-same-item guarding, and fault recovery. The following require real Android device testing:
+## Features
 
-- Live YouTube playback across DASH, HLS, merged adaptive pair, and muxed MP4 fallback
-- Video quality, playback speed, subtitle, and chapter switching on real streams
-- Mini ↔ Expanded `SurfaceView` reattach, orientation lock, volume/brightness gestures, background media notifications, and PiP enter/exit
-- Upstream `NewPlayer v0.3.2-alpha` caveats tracked in `new-player/issues.txt` and `TODO`s (stream-failure wedging edge cases, tapping active queue item restart, fast-seek animation polish, system-bar overlay glitches, MKV thumbnail edge case, `PipParams.kt` aspect-ratio testing, and `supportsPip == false` handling)
+### Discover
 
-## Building from Source
+- HackerTube catalogue with **For You**, **Recent**, **Longs**, and topic browsing
+- Search across titles, channels, descriptions, topics, and Hacker News mentions
+- Areas and topics browser, curated collections, related videos, and “Why Hacker News likes it”
+- Custom RSS/Atom sources and supported JSON/JSONL dataset imports
+- Local Like / Not interested signals with an option to reset personalisation
+
+### Watch
+
+- Native Android playback built around TeamNewPipe's NewPlayer
+- Embedded, fullscreen, background, audio, and picture-in-picture playback where supported
+- Queue, chapters, subtitles, playback speed, and quality selection where the source provides them
+- Mini-player so playback can continue while you browse your library
+
+### Keep
+
+- Liked videos, Watch Later, Continue Watching, History, and Playlists
+- Share Intent Inbox for links sent to Curio from other apps
+- Intentional Sessions with a visible countdown and an end-of-session summary
+
+### Download
+
+- Resumable downloads for permitted progressive media and RSS enclosures
+- Adaptive HLS/DASH offline caching where the source permits it
+- Real on-device storage information before and during downloads
+
+Curio does not bypass DRM or platform download restrictions.
+
+## Download and install
+
+1. Open the [Releases page](https://github.com/Devanshyadav118/curio/releases).
+2. Download the latest `curio-*.apk` and its `SHA256SUMS.txt` file.
+3. Install the APK on Android 7.0 or newer. Android may ask you to allow installs from your browser or file manager.
+4. Verify the download if you want to check it before installing:
+
+   ```bash
+   sha256sum -c SHA256SUMS.txt
+   ```
+
+The first public preview is **debug-signed** while Curio's long-term release signing and package identity are finalised. A future stable build may therefore require uninstalling the preview before installing it. This will be called out clearly in that release's notes.
+
+## Project status
+
+Curio is actively developed and currently best suited to early testers who are comfortable installing an APK from GitHub.
+
+Known limitations include:
+
+- Some videos may fail to play when YouTube restricts anonymous playback or upstream extraction changes.
+- Playback quality, subtitles, chapters, picture-in-picture, and downloads can vary by video and device.
+- The HackerTube catalogue and other remote sources can change or become unavailable.
+- Clean public screenshots, F-Droid metadata, stable signing, and a final package identity are still on the roadmap.
+
+See the [roadmap](ROADMAP.md) for what is planned and the [changelog](CHANGELOG.md) for release history.
+
+## Build from source
 
 ### Requirements
 
-- Android Studio / JDK 17+ (matching `compileOptions` in `app/build.gradle.kts`)
-- Android SDK `compileSdk = 37`, `minSdk = 24`
+- JDK 17 or newer
+- Android Studio or the Android SDK
+- Android SDK platform 37
 
-### Standard Build
+Clone the repository and build the debug APK:
 
 ```bash
+git clone https://github.com/Devanshyadav118/curio.git
+cd curio
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
 ```
 
-### Publishing an APK to GitHub Releases
-
-Curio includes `.github/workflows/release-apk.yml`. Push a version tag (`v*`) or open **Actions → Release APK → Run workflow** on GitHub to run tests, build the APK with a SHA-256 checksum, and attach it automatically under **Releases**.
-
-- Without release secrets configured, the workflow publishes an installable debug-signed APK (`curio-<tag>-debug.apk`).
-- With `RELEASE_KEYSTORE_BASE64` (alias `upload`), `STORE_PASSWORD`, and `KEY_PASSWORD` repository secrets configured, it publishes a signed release APK (`curio-<tag>-release.apk`).
-
-### Vendored `:new-player` Module
-
-`TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`) is vendored directly under `new-player/` and included via `settings.gradle.kts` (`include(":new-player")`), so standard Gradle commands build the full player out of the box with no extra flags.
-
-### HackerTube Endpoint Defaults & Overrides
-
-On first launch, Curio connects automatically to **`https://hackertube.org/api/*`** and falls back to the official **ODC-By 1.0** export **`https://hackertube.org/download/hackertube-data.zip`** with zero manual setup. You can override either URL at build time if hosting a mirror:
+The debug build expects a local `debug.keystore` in the repository root. If you do not already have one, generate a throwaway local keystore with:
 
 ```bash
-./gradlew :app:assembleDebug \
-  -Pcurio.hackertube.apiBaseUrl=https://your-mirror.example \
-  -Pcurio.hackertube.datasetUrl=https://your-mirror.example/hackertube-data.zip
+keytool -genkeypair -v \
+  -keystore debug.keystore \
+  -storepass android \
+  -alias androiddebugkey \
+  -keypass android \
+  -keyalg RSA \
+  -keysize 2048 \
+  -validity 10000 \
+  -dname "CN=Android Debug,O=Android,C=US"
 ```
 
-See `docs/ARCHITECTURE.md` for architecture details and `ROADMAP.md` for upcoming milestones.
+Never commit a keystore, password, API key, cookie, or `.env` file.
 
-## Upstream Acknowledgements
+For implementation details, read the [architecture notes](docs/ARCHITECTURE.md).
 
-- **HackerTube (`hackertube.org`) & `open-index/hacker-news`** — Live API and published **ODC-By 1.0** dataset export powering the built-in catalogue, topic taxonomy, HN mentions, and related-video graph.
-- **TeamNewPipe (`NewPipeExtractor`, `NewPlayer`, `NewPipe`)** — Active `NewPipeExtractor v0.27.2` binary dependency, target sole playback framework (`NewPlayer`), and conceptual inspiration for privacy-respecting Android media clients.
-- **PipePipe (`InfinityLoop1308/PipePipe`)** — Conceptual inspiration for multi-source capability modelling and familiar Android video UX.
-- **Core Stack:** Kotlin, Jetpack Compose, Material 3, AndroidX Media3, Room (v5), DataStore, WorkManager, Dagger Hilt, OkHttp, Coil, `desugar_jdk_libs_nio`, and OFL-1.1 fonts (`Space Grotesk`, `Inter`, `JetBrains Mono`).
+## Built on open source
 
-For the full attribution register, see [`SOURCES_AND_ATTRIBUTION.md`](SOURCES_AND_ATTRIBUTION.md), [`DEPENDENCIES.md`](DEPENDENCIES.md), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Curio exists because other people published their work openly:
 
-## Licensing
+- [HackerTube](https://hackertube.org/) by Andrej Karpathy — the discovery idea and public catalogue that inspired Curio's built-in source.
+- [TeamNewPipe](https://github.com/TeamNewPipe) — NewPlayer provides the in-app playback experience and NewPipeExtractor resolves supported streams.
+- [PipePipe](https://github.com/InfinityLoop1308/PipePipe) — an important reference for multi-source Android video-client behaviour and user experience.
+- Kotlin, Jetpack Compose, Material 3, AndroidX Media3, Room, DataStore, WorkManager, Dagger Hilt, OkHttp, and Coil.
 
-Curio vendors `TeamNewPipe/NewPlayer v0.3.2-alpha` (`cdcddc277047`) and links `TeamNewPipe/NewPipeExtractor v0.27.2`, both licensed under **`GPL-3.0-or-later`**. The root `LICENSE` file will be added by the project maintainer prior to public distribution. Note that HackerTube's published dataset export is licensed separately under **ODC-By 1.0**, and all YouTube-hosted video rights remain with their respective creators. See [`LICENSE_AUDIT.md`](LICENSE_AUDIT.md) for the complete audit and redistribution checklist.
+The full credit and licence record is kept in [SOURCES_AND_ATTRIBUTION.md](SOURCES_AND_ATTRIBUTION.md), [DEPENDENCIES.md](DEPENDENCIES.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Contributing
 
-Contributions aligned with intentional, transparent, open-source engineering are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before opening an issue or pull request.
+Bug reports, device-testing notes, documentation fixes, and carefully scoped code contributions are welcome.
 
-## Affiliation Disclaimer
+Before opening a pull request, please read [CONTRIBUTING.md](CONTRIBUTING.md). Features that introduce infinite scrolling, autoplay by default, ads, tracking, manipulative streaks, or DRM bypasses are outside Curio's philosophy and will not be merged.
 
-Curio is an independent project and is not affiliated with, endorsed by, or sponsored by TeamNewPipe, PipePipe, HackerTube, Hacker News, Y Combinator, YouTube, Instagram, Reddit, or Google.
+For questions and ideas that are not yet actionable issues, use [GitHub Discussions](https://github.com/Devanshyadav118/curio/discussions). For security reports, follow [SECURITY.md](SECURITY.md).
+
+## Licence
+
+Curio is free software licensed under the **GNU General Public License v3.0 or later**. See [LICENSE](LICENSE) for the full text and [LICENSE_AUDIT.md](LICENSE_AUDIT.md) for the upstream licence audit.
+
+HackerTube's published dataset is licensed separately under ODC-By 1.0. Videos remain the property of their respective creators and rights holders.
+
+## Disclaimer
+
+Curio is an independent project. It is not affiliated with, endorsed by, or sponsored by Andrej Karpathy, HackerTube, Hacker News, Y Combinator, TeamNewPipe, PipePipe, YouTube, or Google.
