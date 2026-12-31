@@ -1,15 +1,12 @@
 name: Release APK
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (for example, v0.1.0-preview)"
+        description: "Release tag (for example, v1.2.0-alpha.2)"
         required: true
-        default: "v0.1.0-preview"
+        default: "v1.2.0-alpha.2"
         type: string
       prerelease:
         description: "Mark as pre-release"
