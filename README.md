@@ -100,7 +100,7 @@ See the [roadmap](ROADMAP.md) for what is planned and the [changelog](CHANGELOG.
 
 ### Requirements
 
-- JDK 17 or newer
+- JDK 21 (required by the Robolectric unit tests)
 - Android Studio or the Android SDK
 - Android SDK platform 37
 
