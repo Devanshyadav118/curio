@@ -10,11 +10,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "io.github.devanshyadav118.curio"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.framedeck.vqkztr"
+    applicationId = "io.github.devanshyadav118.curio"
     minSdk = 24
     targetSdk = 37
     versionCode = 3
