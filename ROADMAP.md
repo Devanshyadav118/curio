@@ -9,7 +9,7 @@ Curio is in public alpha. The roadmap is intentionally focused: make the first p
 - [x] Rewrite the README around Curio's purpose and philosophy
 - [x] Add issue templates, Discussions, security reporting, Dependabot, and Android CI
 - [ ] Collect device and playback reports from early testers
-- [ ] Add clean, current screenshots to the README and release page
+- [x] Add clean, current screenshots to the README
 - [ ] Fix the highest-impact playback, download, and first-launch issues from alpha feedback
 
 ## Next — reliability and distribution

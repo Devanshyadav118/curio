@@ -19,6 +19,11 @@ A native Android app for discovering worthwhile videos without falling into an e
 
 > **Curio is in public alpha.** The first preview is usable, but playback and downloads still depend on upstream services and extraction libraries. Expect rough edges, and please report what breaks on your device.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Curio home feed with Hacker News recommended videos" width="270">
+  <img src="docs/screenshots/discover.png" alt="Curio Discover screen with curated Hacker News playlists" width="270">
+</p>
+
 ## Why Curio exists
 
 I built Curio because I wanted to replace doomscrolling with something that did not leave me feeling like my time had simply been taken away.
@@ -92,7 +97,7 @@ Known limitations include:
 - Some videos may fail to play when YouTube restricts anonymous playback or upstream extraction changes.
 - Playback quality, subtitles, chapters, picture-in-picture, and downloads can vary by video and device.
 - The HackerTube catalogue and other remote sources can change or become unavailable.
-- Clean public screenshots, F-Droid metadata, stable signing, and a final package identity are still on the roadmap.
+- Stable signing is still on the roadmap; the final package identity is in place.
 
 See the [roadmap](ROADMAP.md) for what is planned and the [changelog](CHANGELOG.md) for release history.
 
