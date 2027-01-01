@@ -53,6 +53,7 @@ jobs:
           script: |
             mkdir -p screenshots
             adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant io.github.devanshyadav118.curio android.permission.POST_NOTIFICATIONS
             adb shell am start -n io.github.devanshyadav118.curio/.MainActivity
             sleep 45
             adb exec-out screencap -p > screenshots/00-home.png
@@ -64,6 +65,9 @@ jobs:
             adb shell input tap 540 900
             sleep 20
             adb exec-out screencap -p > screenshots/02-player.png
+            adb shell input tap 200 1220
+            sleep 15
+            adb exec-out screencap -p > screenshots/02b-player-fallback.png
             adb shell input swipe 540 1800 540 800 400
             sleep 3
             adb exec-out screencap -p > screenshots/03-player-details.png
