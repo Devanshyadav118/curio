@@ -20,8 +20,12 @@ A native Android app for discovering worthwhile videos without falling into an e
 > **Curio is in public alpha.** The first preview is usable, but playback and downloads still depend on upstream services and extraction libraries. Expect rough edges, and please report what breaks on your device.
 
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="Curio home feed with Hacker News recommended videos" width="270">
-  <img src="docs/screenshots/discover.png" alt="Curio Discover screen with curated Hacker News playlists" width="270">
+  <img src="docs/screenshots/00-home.png" alt="Curio home feed" width="160">
+  <img src="docs/screenshots/09-discover.png" alt="Curio Discover playlists" width="160">
+  <img src="docs/screenshots/04-session.png" alt="Intentional Session setup" width="160">
+  <img src="docs/screenshots/08-search.png" alt="Curio search" width="160">
+  <img src="docs/screenshots/11-discover-detail.png" alt="Curio playlist detail" width="160">
+  <img src="docs/screenshots/06-settings.png" alt="Curio settings" width="160">
 </p>
 
 ## Why Curio exists
