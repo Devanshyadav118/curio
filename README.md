@@ -22,6 +22,7 @@ A native Android app for discovering worthwhile videos without falling into an e
 <p align="center">
   <img src="docs/screenshots/00-home.png" alt="Curio home feed" width="160">
   <img src="docs/screenshots/09-discover.png" alt="Curio Discover playlists" width="160">
+  <img src="docs/screenshots/02-player.png" alt="Curio player with Hacker News context" width="160">
   <img src="docs/screenshots/04-session.png" alt="Intentional Session setup" width="160">
   <img src="docs/screenshots/08-search.png" alt="Curio search" width="160">
   <img src="docs/screenshots/11-discover-detail.png" alt="Curio playlist detail" width="160">
